@@ -349,6 +349,7 @@ fun TwitterWebView(
                     onCanGoBackChange = { latestOnCanGoBack(it) },
                     onFirstLoadComplete = { latestOnFirstLoad() },
                     onMainFrameError = { latestOnMainFrameError(it) },
+                    onMediaOverlayReset = { latestOnMediaOverlayChange(false) },
                     onRendererCrash = { latestOnRendererCrash() }
                 )
 

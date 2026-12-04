@@ -40,6 +40,7 @@ internal class TwitterWebViewClient(
     private val onCanGoBackChange: (Boolean) -> Unit,
     private val onFirstLoadComplete: () -> Unit,
     private val onMainFrameError: (String?) -> Unit,
+    private val onMediaOverlayReset: () -> Unit = {},
     private val onRendererCrash: () -> Unit
 ) : WebViewClient() {
 
@@ -66,6 +67,7 @@ internal class TwitterWebViewClient(
             pathBlocked = isPullRefreshBlockedPath(url),
             modalOpen = false
         )
+        onMediaOverlayReset()
         onCanGoBackChange(view.canGoBack())
     }
 
@@ -111,6 +113,7 @@ internal class TwitterWebViewClient(
             ERROR_TIMEOUT -> "Connection timed out while loading Twitter."
             else -> error.description?.toString()?.takeIf { it.isNotBlank() } ?: "Unable to load Twitter right now."
         }
+        onMediaOverlayReset()
         onMainFrameError(message)
     }
 

@@ -371,7 +371,7 @@ html[data-tw-top-inset="true"] [data-tw-top-overlay-pad="true"] {
 }
 html[data-tw-top-inset="true"] [data-testid="swipeToDismiss"] [aria-label="Close"],
 html[data-tw-top-inset="true"] [data-testid="swipeToDismiss"] [data-testid="app-bar-close"],
-html[data-tw-top-inset="true"] [data-tw-media-top-offset="true"] {
+html[data-tw-top-inset="true"][data-tw-media-fullscreen="true"] [data-tw-media-top-offset="true"] {
     margin-top: var(--tw-nav-inset-top, 0px) !important;
 }
 
@@ -390,7 +390,7 @@ html[data-tw-nav-inset="true"] [data-tw-fixed-bottom-pad="true"] {
     padding-bottom: var(--tw-nav-inset-bottom, 0px) !important;
     box-sizing: border-box !important;
 }
-html[data-tw-nav-inset="true"] [data-tw-media-bottom-pad="true"] {
+html[data-tw-nav-inset="true"][data-tw-media-fullscreen="true"] [data-tw-media-bottom-pad="true"] {
     height: auto !important;
     min-height: calc(var(--tw-media-base-h, 0px) + var(--tw-nav-inset-bottom, 0px)) !important;
     max-height: none !important;

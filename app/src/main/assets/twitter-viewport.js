@@ -186,12 +186,25 @@
     }
 
     const MEDIA_ACT_SEL = '[data-testid="reply"],[data-testid="retweet"],[data-testid="unretweet"],[data-testid="like"],[data-testid="unlike"],[data-testid="bookmark"],[data-testid="removeBookmark"]';
+    const MEDIA_PATH_RE = /^\/(?:[^/]+\/status\/\d+\/(?:photo|video)(?:\/\d+)?|i\/immersive(?:[/_].*)?|(?!(?:hashtag|explore|search|settings|compose|notifications|messages|home|i|lists|communities)\/)[^/]+\/(?:photo|header_photo))\/?$/i;
     let lastMediaFullscreen = null;
 
-    function findMediaBottomBars(vh, threshold) {
+    function hasLargeMediaIn(container, vw, vh) {
+        if (!container || container.querySelector?.('[data-testid="tweetTextarea_0"]')) return false;
+        for (const el of container.querySelectorAll('video, img[src*="/media/"]')) {
+            const r = el.getBoundingClientRect();
+            if (r.width >= vw * 0.6 && r.height >= 160 && r.top < vh && r.bottom > 0) return true;
+        }
+        return false;
+    }
+
+    function findMediaBottomBars(vw, vh, threshold, isMediaPath) {
         const out = [], seen = new Set();
         for (const btn of document.querySelectorAll(MEDIA_ACT_SEL)) {
-            if (btn.closest?.('article[data-testid="tweet"]') && !btn.closest?.('[role="dialog"], [data-testid="swipeToDismiss"]')) continue;
+            if (btn.closest?.('article[data-testid="tweet"]')) {
+                const dlg = btn.closest?.('[data-testid="swipeToDismiss"], [role="dialog"]');
+                if (!dlg || (!isMediaPath && !dlg.matches?.('[data-testid="swipeToDismiss"]') && !hasLargeMediaIn(dlg, vw, vh))) continue;
+            }
             const grp = btn.closest?.('[role="group"]');
             let row = grp || btn.parentElement;
             if (!grp) {
@@ -213,9 +226,9 @@
         const root = document.documentElement;
         if (!root || vh <= 0) return;
         const threshold = vh - Math.max(inset, 0) - 44;
-        const isMediaPath = /\/(?:photo|video|immersive)\b/i.test(location.pathname);
+        const isMediaPath = MEDIA_PATH_RE.test(location.pathname);
         const hasSwipe = Boolean(document.querySelector('[data-testid="swipeToDismiss"]'));
-        const bars = findMediaBottomBars(vh, threshold);
+        const bars = findMediaBottomBars(vw, vh, threshold, isMediaPath);
         let hasFullscreenVideo = false;
         if (!hasSwipe && bars.length === 0) {
             for (const v of document.querySelectorAll("video")) {
@@ -227,11 +240,18 @@
         const isMediaFs = hasSwipe || bars.length > 0 || hasFullscreenVideo || isMediaPath;
         const fsFlag = isMediaFs ? "true" : "false";
         if (root.dataset.twMediaFullscreen !== fsFlag) root.dataset.twMediaFullscreen = fsFlag;
+        const wasMediaFs = lastMediaFullscreen === true;
         if (lastMediaFullscreen !== isMediaFs) {
             lastMediaFullscreen = isMediaFs;
             window.TwitterBridge?.setMediaOverlayActive?.(isMediaFs);
         }
-        if (!isMediaFs) return;
+        if (!isMediaFs) {
+            if (wasMediaFs) {
+                for (const el of document.querySelectorAll('[data-tw-media-top-offset="true"]')) el.removeAttribute("data-tw-media-top-offset");
+                for (const el of document.querySelectorAll('[data-tw-media-bottom-pad="true"]')) el.removeAttribute("data-tw-media-bottom-pad");
+            }
+            return;
+        }
 
         if (topInset > 0) {
             for (const btn of document.querySelectorAll('[aria-label="Close"], [aria-label="Back"], [data-testid="app-bar-close"], [data-testid="app-bar-back"]')) {

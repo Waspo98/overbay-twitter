@@ -18,11 +18,8 @@
     const VIDEO_HOST_SEL = '[data-testid="videoComponent"], [data-testid="videoPlayer"], [data-testid="gifPlayer"], [data-testid="swipeToDismiss"], [role="dialog"]';
     const videoRecoveryMap = new WeakMap();
 
-    let hasAppliedInitialDefault = false;
-    let userPickedTabOnSession = false;
-    let homeFirstSeenAt = 0;
-    let lastDefaultHomeFeed = null;
-    let lastReportedFeedsSig = "";
+    let hasAppliedInitialDefault = false, userPickedTabOnSession = false, homeFirstSeenAt = 0;
+    let lastDefaultHomeFeed = null, lastReportedFeedsSig = "";
 
     const getCfg = () => window.__TWITTER_CONFIG__ || {};
     const bindLongPress = (...args) => window.__TW_BIND_LONG_PRESS__?.(...args);
@@ -41,11 +38,8 @@
 
     function createIconBtn(cls, label, onClick, svgHtml = `<svg viewBox="0 0 24 24"><path d="${DOWNLOAD_PATH}"></path></svg>`) {
         const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = cls;
-        btn.dataset.twOwn = "1";
-        btn.setAttribute("aria-label", label);
-        btn.innerHTML = svgHtml;
+        btn.type = "button"; btn.className = cls; btn.dataset.twOwn = "1";
+        btn.setAttribute("aria-label", label); btn.innerHTML = svgHtml;
         btn.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); btn.blur?.(); onClick(); });
         return btn;
     }
@@ -225,17 +219,10 @@
             const existingDlBtn = article.querySelector(".tw-mod-dl-btn");
             const existingShotBtn = article.querySelector(".tw-mod-shot-btn");
             if (cfg.enableTweetScreenshot !== false && actionGroup && !existingShotBtn) {
-                const shotBtn = createIconBtn("tw-mod-shot-btn", "Screenshot tweet", () => {
-                    window.__TW_SCREENSHOT__?.request?.(article);
-                }, CAMERA_SVG);
-                if (existingDlBtn && existingDlBtn.parentElement === actionGroup) {
-                    actionGroup.insertBefore(shotBtn, existingDlBtn);
-                } else {
-                    actionGroup.appendChild(shotBtn);
-                }
-            } else if (cfg.enableTweetScreenshot === false && existingShotBtn) {
-                existingShotBtn.remove();
-            }
+                const shotBtn = createIconBtn("tw-mod-shot-btn", "Screenshot tweet", () => window.__TW_SCREENSHOT__?.request?.(article), CAMERA_SVG);
+                if (existingDlBtn && existingDlBtn.parentElement === actionGroup) actionGroup.insertBefore(shotBtn, existingDlBtn);
+                else actionGroup.appendChild(shotBtn);
+            } else if (cfg.enableTweetScreenshot === false && existingShotBtn) existingShotBtn.remove();
 
             if (cfg.enableVideoDownloader && hasVideo && !existingDlBtn) {
                 const tweetId = resolveVideoTweetId(article, hasVideo);
@@ -248,30 +235,22 @@
                         else window.TwitterBridge?.showToast("Video stream not cached yet—tap play once first");
                     }));
                 }
-            } else if (!cfg.enableVideoDownloader && existingDlBtn) {
-                existingDlBtn.remove();
-            }
+            } else if (!cfg.enableVideoDownloader && existingDlBtn) existingDlBtn.remove();
 
-            for (const a of article.querySelectorAll('a[href^="http"]:not([data-tw-link-bound])')) {
-                processAnchor(a, cfg.unwrapTcoLinks !== false);
-            }
+            for (const a of article.querySelectorAll('a[href^="http"]:not([data-tw-link-bound])')) processAnchor(a, cfg.unwrapTcoLinks !== false);
             article.dataset.twEnhanced = "1";
         }
 
         if (cfg.verifiedBadgeMode === "HIDE_PAID_BLUE") {
             const badgeRoots = fullScan ? null : roots.filter((r) => r.getAttribute?.("data-testid") !== "tweet" && !r.closest?.('article[data-testid="tweet"]'));
             if (fullScan || badgeRoots.length > 0) {
-                for (const box of queryWithinRoots(badgeRoots, fullScan, '[data-testid="UserName"], [data-testid="UserCell"]')) {
-                    checkVerifiedBadges(box, box);
-                }
+                for (const box of queryWithinRoots(badgeRoots, fullScan, '[data-testid="UserName"], [data-testid="UserCell"]')) checkVerifiedBadges(box, box);
             }
         }
         if (!NON_PROFILE_PATH_RE.test(location.pathname)) {
             const profileRoots = fullScan ? null : roots.filter((r) => r.getAttribute?.("data-testid") !== "cellInnerDiv" && !r.closest?.('article[data-testid="tweet"]'));
             if (fullScan || profileRoots.length > 0) {
-                for (const a of queryWithinRoots(profileRoots, fullScan, PROFILE_LINK_SELECTOR)) {
-                    processAnchor(a, cfg.unwrapTcoLinks !== false);
-                }
+                for (const a of queryWithinRoots(profileRoots, fullScan, PROFILE_LINK_SELECTOR)) processAnchor(a, cfg.unwrapTcoLinks !== false);
             }
         }
     }
@@ -324,21 +303,41 @@
         videoRecoveryMap.delete(v);
     }
 
-    function findActiveVideo(btn) {
-        const direct = (btn.closest(VIDEO_HOST_SEL) || btn.closest('article[data-testid="tweet"]'))?.querySelector("video");
-        if (direct) return direct;
-        for (let p = btn.parentElement, h = 0; p && h < 6 && p !== document.body; p = p.parentElement, h++) {
-            const vs = p.querySelectorAll?.("video");
-            if (vs?.length === 1) return vs[0];
-        }
+    function pickVisibleVideo(videos, requireVisible = false) {
+        if (!videos || videos.length === 0) return null;
+        if (!requireVisible && videos.length === 1) return videos[0];
         const vw = window.innerWidth || 0, vh = window.innerHeight || 0;
         let best = null, bestArea = 0;
-        for (const v of document.querySelectorAll("video")) {
+        for (const v of videos) {
             const r = v.getBoundingClientRect();
             const area = Math.max(0, Math.min(r.right, vw) - Math.max(r.left, 0)) * Math.max(0, Math.min(r.bottom, vh) - Math.max(r.top, 0));
             if (area > bestArea) { bestArea = area; best = v; }
         }
         return best;
+    }
+
+    function findActiveVideo(btn) {
+        const tweet = btn.closest('article[data-testid="tweet"]');
+        if (tweet) {
+            const scope = btn.closest('[data-testid="videoComponent"], [data-testid="videoPlayer"], [data-testid="gifPlayer"]') || tweet;
+            return pickVisibleVideo(scope.querySelectorAll("video"));
+        }
+        const host = btn.closest(VIDEO_HOST_SEL);
+        if (host) { const hit = pickVisibleVideo(host.querySelectorAll("video")); if (hit) return hit; }
+        for (let p = btn.parentElement, h = 0; p && h < 6 && p !== document.body; p = p.parentElement, h++) {
+            const vs = p.querySelectorAll?.("video");
+            if (vs?.length === 1) return vs[0];
+        }
+        return pickVisibleVideo(document.querySelectorAll("video"), true);
+    }
+
+    function armSeekedPlay(v, fromTap) {
+        const cancel = () => { clearTimeout(t); v.removeEventListener("seeked", onSeeked); v.removeEventListener("pause", onPause); v.removeEventListener("ended", cancel); v.removeEventListener("emptied", cancel); };
+        const onPause = () => { if (!fromTap) cancel(); };
+        const onSeeked = () => { cancel(); if (v.isConnected && !v.ended && (!getCfg().disableVideoAutoplay || v.dataset.twUserPlayed)) try { v.play()?.catch?.(() => {}); } catch (_) {} };
+        const t = setTimeout(cancel, 1500);
+        v.addEventListener("seeked", onSeeked, { once: true }); v.addEventListener("pause", onPause, { once: true });
+        v.addEventListener("ended", cancel, { once: true }); v.addEventListener("emptied", cancel, { once: true });
     }
 
     function computeBufferedNudge(v, tries) {
@@ -375,10 +374,7 @@
             const target = computeBufferedNudge(v, tries);
             v.dataset.twRecoverTries = String(tries + 1);
             clearVideoRecovery(v);
-            if (target !== null) {
-                v.addEventListener("seeked", () => { if (v.isConnected && !v.ended) try { v.play()?.catch?.(() => {}); } catch (_) {} }, { once: true });
-                try { v.currentTime = target; } catch (_) {}
-            }
+            if (target !== null) { armSeekedPlay(v, fromPlayTap); try { v.currentTime = target; } catch (_) {} }
             try { v.play()?.catch?.(() => {}); } catch (_) {}
             if (tries === 0 && target !== null) scheduleVideoRecovery(v, false);
         };
@@ -387,7 +383,12 @@
             if (!isStalled()) { clearVideoRecovery(v); return; }
             if (v.buffered && v.buffered.length > 0) { attemptNudge(); return; }
             const evs = ["loadeddata", "canplay", "progress"];
-            const onReady = () => { if (v.buffered && v.buffered.length > 0) attemptNudge(); };
+            const onReady = () => {
+                if (!v.buffered || v.buffered.length === 0) return;
+                st.cleanup?.(); st.cleanup = null;
+                if (st.waitTimer) { clearTimeout(st.waitTimer); st.waitTimer = 0; }
+                st.timer = setTimeout(() => { st.timer = 0; attemptNudge(); }, 220);
+            };
             for (const ev of evs) v.addEventListener(ev, onReady);
             st.cleanup = () => { for (const ev of evs) v.removeEventListener(ev, onReady); };
             st.waitTimer = setTimeout(() => clearVideoRecovery(v), 3500);
