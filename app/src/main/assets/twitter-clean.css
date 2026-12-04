@@ -387,6 +387,13 @@ html[data-tw-nav-inset="true"] [data-tw-fixed-bottom-pad="true"] {
     padding-bottom: var(--tw-nav-inset-bottom, 0px) !important;
     box-sizing: border-box !important;
 }
+html[data-tw-nav-inset="true"] [data-tw-media-bottom-pad="true"] {
+    height: auto !important;
+    min-height: calc(var(--tw-media-base-h, 0px) + var(--tw-nav-inset-bottom, 0px)) !important;
+    max-height: none !important;
+    padding-bottom: calc(var(--tw-media-orig-pad, 0px) + var(--tw-nav-inset-bottom, 0px)) !important;
+    box-sizing: border-box !important;
+}
 html[data-tw-nav-inset="true"] [data-tw-fab-offset="true"] {
     margin-bottom: var(--tw-nav-inset-bottom, 0px) !important;
 }

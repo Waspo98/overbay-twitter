@@ -14,6 +14,9 @@
     const HANDLE_FALLBACK_RE = /@([A-Za-z0-9_]{1,15})/;
     const NON_PROFILE_PATH_RE = /^\/(home|explore|search|notifications|messages|compose|settings|i)(?:\/|$)/i;
     const PROFILE_LINK_SELECTOR = '[data-testid="UserDescription"] a[href^="http"], [data-testid="UserProfileHeader_Items"] a[href^="http"], [data-testid="UserUrl"] a[href^="http"]';
+    const PLAY_BTN_LABEL_RE = /^play(?:\s+video)?$/i;
+    const VIDEO_HOST_SEL = '[data-testid="videoComponent"], [data-testid="videoPlayer"], [data-testid="gifPlayer"], [data-testid="swipeToDismiss"], [role="dialog"]';
+    const videoRecoveryMap = new WeakMap();
 
     let hasAppliedInitialDefault = false;
     let userPickedTabOnSession = false;
@@ -328,14 +331,96 @@
         }
     }
 
+    function clearVideoRecovery(v) {
+        const st = videoRecoveryMap.get(v);
+        if (!st) return;
+        if (st.timer) clearTimeout(st.timer);
+        if (st.waitTimer) clearTimeout(st.waitTimer);
+        st.cleanup?.();
+        videoRecoveryMap.delete(v);
+    }
+
+    function computeBufferedNudge(v, tries) {
+        const b = v.buffered;
+        if (!b || b.length === 0) return null;
+        const cur = v.currentTime || 0, dur = v.duration;
+        let rs = b.start(0), re = b.end(0);
+        for (let i = 0; i < b.length; i++) {
+            const s = b.start(i), e = b.end(i);
+            if ((cur >= s - 0.05 && cur < e - 0.08) || (s > cur && e > s + 0.08)) { rs = s; re = e; break; }
+        }
+        let maxSafe = re - 0.05;
+        if (Number.isFinite(dur) && dur > 0.4) maxSafe = Math.min(maxSafe, dur - 0.2);
+        if (maxSafe <= cur + 0.02) return null;
+        if (cur < rs - 0.01) return Math.min(rs + 0.05, maxSafe);
+        const nudge = tries === 0 ? 0.25 : ((Number.isFinite(dur) && dur < 3) ? 0.5 : 1.0);
+        const target = Math.min(Math.max(rs + 0.05, cur + nudge), maxSafe);
+        return target > cur + 0.02 ? target : null;
+    }
+
+    function scheduleVideoRecovery(v, fromPlayTap) {
+        if (!v || !v.isConnected || v.ended || (getCfg().disableVideoAutoplay && !v.dataset.twUserPlayed)) return;
+        if (!fromPlayTap && videoRecoveryMap.get(v)?.fromPlayTap) return;
+        clearVideoRecovery(v);
+        const src = v.currentSrc || v.getAttribute("src") || "";
+        if (v.dataset.twRecoverSrc !== src) { v.dataset.twRecoverSrc = src; v.dataset.twRecoverTries = "0"; }
+        if (fromPlayTap) v.dataset.twRecoverTries = "0";
+        if (Number(v.dataset.twRecoverTries || 0) >= 2) return;
+        const startTime = v.currentTime || 0;
+        const st = { fromPlayTap, timer: 0, waitTimer: 0, cleanup: null };
+        const isStalled = () => v.isConnected && !v.ended && (fromPlayTap || !v.paused) && Math.abs((v.currentTime || 0) - startTime) < 0.02;
+        const attemptNudge = () => {
+            const tries = Number(v.dataset.twRecoverTries || 0);
+            if (!isStalled() || tries >= 2) { clearVideoRecovery(v); return; }
+            const target = computeBufferedNudge(v, tries);
+            v.dataset.twRecoverTries = String(tries + 1);
+            clearVideoRecovery(v);
+            if (target !== null) try { v.currentTime = target; } catch (_) {}
+            try { v.play()?.catch?.(() => {}); } catch (_) {}
+            if (tries === 0 && target !== null) scheduleVideoRecovery(v, false);
+        };
+        st.timer = setTimeout(() => {
+            st.timer = 0;
+            if (!isStalled()) { clearVideoRecovery(v); return; }
+            if (v.buffered && v.buffered.length > 0) { attemptNudge(); return; }
+            const evs = ["loadeddata", "canplay", "progress"];
+            const onReady = () => { if (v.buffered && v.buffered.length > 0) attemptNudge(); };
+            for (const ev of evs) v.addEventListener(ev, onReady);
+            st.cleanup = () => { for (const ev of evs) v.removeEventListener(ev, onReady); };
+            st.waitTimer = setTimeout(() => clearVideoRecovery(v), 3500);
+        }, fromPlayTap ? 240 : 320);
+        videoRecoveryMap.set(v, st);
+    }
+
+    document.addEventListener("pointerdown", (e) => {
+        const btn = e.isTrusted ? e.target?.closest?.('button, [role="button"]') : null;
+        if (!btn) return;
+        const label = (btn.getAttribute("aria-label") || "").trim();
+        if (!PLAY_BTN_LABEL_RE.test(label) && btn.getAttribute("data-testid") !== "playButton") return;
+        const host = btn.closest(VIDEO_HOST_SEL) || btn.closest('article[data-testid="tweet"]');
+        const v = host?.querySelector("video") || document.querySelector('[role="dialog"] video, [data-testid="swipeToDismiss"] video');
+        if (!v) return;
+        v.dataset.twUserPlayed = "true";
+        scheduleVideoRecovery(v, true);
+    }, { passive: true, capture: true });
+
     function enforceVideoAutoplayPause(cfg, roots, fullScan) {
-        if (!cfg.disableVideoAutoplay) return;
+        const blockAutoplay = Boolean(cfg.disableVideoAutoplay);
         for (const v of queryWithinRoots(roots, fullScan, "video")) {
+            if (!v.dataset.twPlayGuarded) {
+                v.dataset.twPlayGuarded = "true";
+                v.addEventListener("play", () => scheduleVideoRecovery(v, false));
+                v.addEventListener("waiting", () => { if (!v.paused && (v.currentTime || 0) < 1.5) scheduleVideoRecovery(v, false); });
+                v.addEventListener("pause", () => { if (!videoRecoveryMap.get(v)?.fromPlayTap) clearVideoRecovery(v); });
+                for (const ev of ["ended", "emptied"]) v.addEventListener(ev, () => clearVideoRecovery(v));
+                if (!v.paused && (v.currentTime || 0) < 1.5) scheduleVideoRecovery(v, false);
+            }
+            if (!blockAutoplay) continue;
             if (!v.dataset.twAutoplayGuarded) {
                 v.dataset.twAutoplayGuarded = "true";
                 v.autoplay = false;
-                const player = v.closest('[data-testid="videoPlayer"], [data-testid="gifPlayer"]') || v;
-                player.addEventListener("pointerdown", () => { v.dataset.twUserPlayed = "true"; }, { passive: true });
+                const player = v.closest(VIDEO_HOST_SEL) || v;
+                player.addEventListener("pointerdown", () => { v.dataset.twUserPlayed = "true"; }, { passive: true, capture: true });
                 v.addEventListener("play", () => { if (getCfg().disableVideoAutoplay && !v.dataset.twUserPlayed) v.pause(); });
             }
             if (!v.dataset.twUserPlayed && !v.paused) v.pause();
