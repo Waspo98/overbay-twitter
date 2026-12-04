@@ -281,6 +281,7 @@
                     if (pos === "fixed" || pos === "absolute") break;
                 }
             }
+            if (dock === bar && bar.getAttribute("role") === "slider") continue;
             if (dock.getAttribute("data-tw-media-bottom-pad") === "true") continue;
             const baseH = Math.round(dock.getBoundingClientRect().height);
             const origPad = Math.round(parseFloat(getComputedStyle(dock).paddingBottom) || 0);

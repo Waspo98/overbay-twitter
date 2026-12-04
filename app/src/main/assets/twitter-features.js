@@ -14,9 +14,7 @@
     const HANDLE_FALLBACK_RE = /@([A-Za-z0-9_]{1,15})/;
     const NON_PROFILE_PATH_RE = /^\/(home|explore|search|notifications|messages|compose|settings|i)(?:\/|$)/i;
     const PROFILE_LINK_SELECTOR = '[data-testid="UserDescription"] a[href^="http"], [data-testid="UserProfileHeader_Items"] a[href^="http"], [data-testid="UserUrl"] a[href^="http"]';
-    const PLAY_BTN_LABEL_RE = /^play(?:\s+(?:video|media|clip))?$/i;
     const VIDEO_HOST_SEL = '[data-testid="videoComponent"], [data-testid="videoPlayer"], [data-testid="gifPlayer"], [data-testid="swipeToDismiss"], [role="dialog"]';
-    const videoRecoveryMap = new WeakMap();
 
     let hasAppliedInitialDefault = false, userPickedTabOnSession = false, homeFirstSeenAt = 0;
     let lastDefaultHomeFeed = null, lastReportedFeedsSig = "";
@@ -294,129 +292,9 @@
         }
     }
 
-    function clearVideoRecovery(v) {
-        const st = videoRecoveryMap.get(v);
-        if (!st) return;
-        if (st.timer) clearTimeout(st.timer);
-        if (st.waitTimer) clearTimeout(st.waitTimer);
-        st.cleanup?.();
-        videoRecoveryMap.delete(v);
-    }
-
-    function pickVisibleVideo(videos, requireVisible = false) {
-        if (!videos || videos.length === 0) return null;
-        if (!requireVisible && videos.length === 1) return videos[0];
-        const vw = window.innerWidth || 0, vh = window.innerHeight || 0;
-        let best = null, bestArea = 0;
-        for (const v of videos) {
-            const r = v.getBoundingClientRect();
-            const area = Math.max(0, Math.min(r.right, vw) - Math.max(r.left, 0)) * Math.max(0, Math.min(r.bottom, vh) - Math.max(r.top, 0));
-            if (area > bestArea) { bestArea = area; best = v; }
-        }
-        return best;
-    }
-
-    function findActiveVideo(btn) {
-        const tweet = btn.closest('article[data-testid="tweet"]');
-        if (tweet) {
-            const scope = btn.closest('[data-testid="videoComponent"], [data-testid="videoPlayer"], [data-testid="gifPlayer"]') || tweet;
-            return pickVisibleVideo(scope.querySelectorAll("video"));
-        }
-        const host = btn.closest(VIDEO_HOST_SEL);
-        if (host) { const hit = pickVisibleVideo(host.querySelectorAll("video")); if (hit) return hit; }
-        for (let p = btn.parentElement, h = 0; p && h < 6 && p !== document.body; p = p.parentElement, h++) {
-            const vs = p.querySelectorAll?.("video");
-            if (vs?.length === 1) return vs[0];
-        }
-        return pickVisibleVideo(document.querySelectorAll("video"), true);
-    }
-
-    function armSeekedPlay(v, fromTap) {
-        const cancel = () => { clearTimeout(t); v.removeEventListener("seeked", onSeeked); v.removeEventListener("pause", onPause); v.removeEventListener("ended", cancel); v.removeEventListener("emptied", cancel); };
-        const onPause = () => { if (!fromTap) cancel(); };
-        const onSeeked = () => { cancel(); if (v.isConnected && !v.ended && (!getCfg().disableVideoAutoplay || v.dataset.twUserPlayed)) try { v.play()?.catch?.(() => {}); } catch (_) {} };
-        const t = setTimeout(cancel, 1500);
-        v.addEventListener("seeked", onSeeked, { once: true }); v.addEventListener("pause", onPause, { once: true });
-        v.addEventListener("ended", cancel, { once: true }); v.addEventListener("emptied", cancel, { once: true });
-    }
-
-    function computeBufferedNudge(v, tries) {
-        const b = v.buffered;
-        if (!b || b.length === 0) return null;
-        const cur = v.currentTime || 0, dur = v.duration, shortClip = Number.isFinite(dur) && dur < 3;
-        let rs = b.start(0), re = b.end(0);
-        for (let i = 0; i < b.length; i++) {
-            const s = b.start(i), e = b.end(i);
-            if ((cur >= s - 0.05 && cur < e - 0.08) || (s > cur && e > s + 0.08)) { rs = s; re = e; break; }
-        }
-        let maxSafe = re - 0.05;
-        if (Number.isFinite(dur) && dur > 0.4) maxSafe = Math.min(maxSafe, dur - 0.2);
-        if (maxSafe <= cur + 0.02) return null;
-        if (cur < rs - 0.01) return Math.min(rs + 0.08, maxSafe);
-        const nudge = tries === 0 ? (shortClip ? 0.25 : 0.5) : (shortClip ? 0.6 : 1.2);
-        const target = Math.min(Math.max(rs + 0.05, cur + nudge), maxSafe);
-        return target > cur + 0.02 ? target : null;
-    }
-
-    function scheduleVideoRecovery(v, fromPlayTap) {
-        if (!v || !v.isConnected || v.ended || (getCfg().disableVideoAutoplay && !v.dataset.twUserPlayed)) return;
-        if (!fromPlayTap && videoRecoveryMap.get(v)?.fromPlayTap) return;
-        clearVideoRecovery(v);
-        const src = v.currentSrc || v.getAttribute("src") || "";
-        if (v.dataset.twRecoverSrc !== src) { v.dataset.twRecoverSrc = src; v.dataset.twRecoverTries = "0"; }
-        if (fromPlayTap) v.dataset.twRecoverTries = "0";
-        if (Number(v.dataset.twRecoverTries || 0) >= 2) return;
-        const startTime = v.currentTime || 0, st = { fromPlayTap, timer: 0, waitTimer: 0, cleanup: null };
-        const isStalled = () => v.isConnected && !v.ended && (fromPlayTap || !v.paused) && Math.abs((v.currentTime || 0) - startTime) < 0.02;
-        const attemptNudge = () => {
-            const tries = Number(v.dataset.twRecoverTries || 0);
-            if (!isStalled() || tries >= 2) { clearVideoRecovery(v); return; }
-            const target = computeBufferedNudge(v, tries);
-            v.dataset.twRecoverTries = String(tries + 1);
-            clearVideoRecovery(v);
-            if (target !== null) { armSeekedPlay(v, fromPlayTap); try { v.currentTime = target; } catch (_) {} }
-            try { v.play()?.catch?.(() => {}); } catch (_) {}
-            if (tries === 0 && target !== null) scheduleVideoRecovery(v, false);
-        };
-        st.timer = setTimeout(() => {
-            st.timer = 0;
-            if (!isStalled()) { clearVideoRecovery(v); return; }
-            if (v.buffered && v.buffered.length > 0) { attemptNudge(); return; }
-            const evs = ["loadeddata", "canplay", "progress"];
-            const onReady = () => {
-                if (!v.buffered || v.buffered.length === 0) return;
-                st.cleanup?.(); st.cleanup = null;
-                if (st.waitTimer) { clearTimeout(st.waitTimer); st.waitTimer = 0; }
-                st.timer = setTimeout(() => { st.timer = 0; attemptNudge(); }, 220);
-            };
-            for (const ev of evs) v.addEventListener(ev, onReady);
-            st.cleanup = () => { for (const ev of evs) v.removeEventListener(ev, onReady); };
-            st.waitTimer = setTimeout(() => clearVideoRecovery(v), 3500);
-        }, fromPlayTap ? 180 : 280);
-        videoRecoveryMap.set(v, st);
-    }
-
-    const matchPlayBtn = (e) => {
-        const btn = e.isTrusted ? e.target?.closest?.('button, [role="button"]') : null;
-        if (!btn) return null;
-        const label = (btn.getAttribute("aria-label") || "").trim();
-        return (PLAY_BTN_LABEL_RE.test(label) || btn.getAttribute("data-testid") === "playButton") ? btn : null;
-    };
-    document.addEventListener("pointerdown", (e) => { const b = matchPlayBtn(e); const v = b && findActiveVideo(b); if (v) v.dataset.twUserPlayed = "true"; }, { passive: true, capture: true });
-    document.addEventListener("click", (e) => { const b = matchPlayBtn(e); const v = b && findActiveVideo(b); if (v) { v.dataset.twUserPlayed = "true"; scheduleVideoRecovery(v, true); } }, { passive: true, capture: true });
-
     function enforceVideoAutoplayPause(cfg, roots, fullScan) {
-        const blockAutoplay = Boolean(cfg.disableVideoAutoplay);
+        if (!cfg.disableVideoAutoplay) return;
         for (const v of queryWithinRoots(roots, fullScan, "video")) {
-            if (!v.dataset.twPlayGuarded) {
-                v.dataset.twPlayGuarded = "true";
-                v.addEventListener("play", () => scheduleVideoRecovery(v, false));
-                v.addEventListener("waiting", () => { if (!v.paused && (v.currentTime || 0) < 1.5) scheduleVideoRecovery(v, false); });
-                v.addEventListener("pause", () => { if (!videoRecoveryMap.get(v)?.fromPlayTap) clearVideoRecovery(v); });
-                for (const ev of ["ended", "emptied"]) v.addEventListener(ev, () => clearVideoRecovery(v));
-                if (!v.paused && (v.currentTime || 0) < 1.5) scheduleVideoRecovery(v, false);
-            }
-            if (!blockAutoplay) continue;
             if (!v.dataset.twAutoplayGuarded) {
                 v.dataset.twAutoplayGuarded = "true";
                 v.autoplay = false;
