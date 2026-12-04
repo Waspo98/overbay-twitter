@@ -185,5 +185,92 @@
         }
     }
 
-    window.__TW_VIEWPORT__ = { tryApplyPendingScrollRestore };
+    const MEDIA_ACT_SEL = '[data-testid="reply"],[data-testid="retweet"],[data-testid="unretweet"],[data-testid="like"],[data-testid="unlike"],[data-testid="bookmark"],[data-testid="removeBookmark"]';
+    let lastMediaFullscreen = null;
+
+    function findMediaBottomBars(vh, threshold) {
+        const out = [], seen = new Set();
+        for (const btn of document.querySelectorAll(MEDIA_ACT_SEL)) {
+            if (btn.closest?.('article[data-testid="tweet"]') && !btn.closest?.('[role="dialog"], [data-testid="swipeToDismiss"]')) continue;
+            const grp = btn.closest?.('[role="group"]');
+            let row = grp || btn.parentElement;
+            if (!grp) {
+                for (let p = btn.parentElement, h = 0; p && h < 4 && p !== document.body; p = p.parentElement, h++) {
+                    if (p.querySelectorAll?.(MEDIA_ACT_SEL).length >= 2) { row = p; break; }
+                }
+            }
+            if (!row || seen.has(row)) continue;
+            const r = row.getBoundingClientRect();
+            if (r.height > 0 && r.height < vh * 0.45 && r.top > vh * 0.45 && r.bottom >= threshold) {
+                seen.add(row);
+                out.push(row);
+            }
+        }
+        return out;
+    }
+
+    function syncMediaModalChrome(topInset, inset, vw, vh) {
+        const root = document.documentElement;
+        if (!root || vh <= 0) return;
+        const threshold = vh - Math.max(inset, 0) - 44;
+        const isMediaPath = /\/(?:photo|video|immersive)\b/i.test(location.pathname);
+        const hasSwipe = Boolean(document.querySelector('[data-testid="swipeToDismiss"]'));
+        const bars = findMediaBottomBars(vh, threshold);
+        let hasFullscreenVideo = false;
+        if (!hasSwipe && bars.length === 0) {
+            for (const v of document.querySelectorAll("video")) {
+                if (v.closest?.('article[data-testid="tweet"]')) continue;
+                const vr = v.getBoundingClientRect();
+                if (vr.width >= vw * 0.7 && vr.height >= 120 && vr.top < vh && vr.bottom > 0) { hasFullscreenVideo = true; break; }
+            }
+        }
+        const isMediaFs = hasSwipe || bars.length > 0 || hasFullscreenVideo || isMediaPath;
+        const fsFlag = isMediaFs ? "true" : "false";
+        if (root.dataset.twMediaFullscreen !== fsFlag) root.dataset.twMediaFullscreen = fsFlag;
+        if (lastMediaFullscreen !== isMediaFs) {
+            lastMediaFullscreen = isMediaFs;
+            window.TwitterBridge?.setMediaOverlayActive?.(isMediaFs);
+        }
+        if (!isMediaFs) return;
+
+        if (topInset > 0) {
+            for (const btn of document.querySelectorAll('[aria-label="Close"], [aria-label="Back"], [data-testid="app-bar-close"], [data-testid="app-bar-back"]')) {
+                if (btn.closest?.('[data-testid="TopNavBar"], [data-testid="Drawer"], article[data-testid="tweet"]')) continue;
+                if (btn.getAttribute("data-tw-media-top-offset") === "true") continue;
+                const r = btn.getBoundingClientRect();
+                if (r.height > 0 && r.height <= 64 && r.top >= -4 && r.top < topInset - 2) {
+                    btn.setAttribute("data-tw-media-top-offset", "true");
+                }
+            }
+        }
+        if (inset <= 0) return;
+
+        const targets = bars.length > 0 ? bars : Array.from(document.querySelectorAll('[role="slider"]')).filter((s) => !s.closest?.('article[data-testid="tweet"]'));
+        for (const bar of targets) {
+            if (bar.closest?.('[data-tw-media-bottom-pad="true"]')) continue;
+            const br = bar.getBoundingClientRect();
+            if (br.height <= 0 || br.top <= vh * 0.45 || br.bottom < threshold) continue;
+            let dock = bar;
+            for (let cur = bar.parentElement, hops = 0; cur && hops < 4 && cur !== document.body && cur.id !== "layers"; cur = cur.parentElement, hops++) {
+                if (cur.matches?.('[data-testid="swipeToDismiss"], [role="dialog"], main') || cur.querySelector?.('video, img[src*="/media/"]')) break;
+                const cr = cur.getBoundingClientRect();
+                if (cr.height <= 0 || cr.height > Math.min(360, vh * 0.48)) break;
+                if (cr.bottom >= threshold) {
+                    dock = cur;
+                    const pos = getComputedStyle(cur).position;
+                    if (pos === "fixed" || pos === "absolute") break;
+                }
+            }
+            if (dock.getAttribute("data-tw-media-bottom-pad") === "true") continue;
+            const baseH = Math.round(dock.getBoundingClientRect().height);
+            const origPad = Math.round(parseFloat(getComputedStyle(dock).paddingBottom) || 0);
+            if (baseH > 0) {
+                dock.style.setProperty("--tw-media-base-h", `${baseH}px`);
+                dock.style.setProperty("--tw-media-orig-pad", `${origPad}px`);
+                dock.setAttribute("data-tw-media-bottom-pad", "true");
+            }
+        }
+    }
+
+    window.__TW_VIEWPORT__ = { tryApplyPendingScrollRestore, syncMediaModalChrome };
 })();

@@ -14,7 +14,7 @@
     const HANDLE_FALLBACK_RE = /@([A-Za-z0-9_]{1,15})/;
     const NON_PROFILE_PATH_RE = /^\/(home|explore|search|notifications|messages|compose|settings|i)(?:\/|$)/i;
     const PROFILE_LINK_SELECTOR = '[data-testid="UserDescription"] a[href^="http"], [data-testid="UserProfileHeader_Items"] a[href^="http"], [data-testid="UserUrl"] a[href^="http"]';
-    const PLAY_BTN_LABEL_RE = /^play(?:\s+video)?$/i;
+    const PLAY_BTN_LABEL_RE = /^play(?:\s+(?:video|media|clip))?$/i;
     const VIDEO_HOST_SEL = '[data-testid="videoComponent"], [data-testid="videoPlayer"], [data-testid="gifPlayer"], [data-testid="swipeToDismiss"], [role="dialog"]';
     const videoRecoveryMap = new WeakMap();
 
@@ -29,23 +29,12 @@
 
     function queryWithinRoots(roots, fullScan, selector) {
         if (fullScan) return document.querySelectorAll(selector);
-        const out = [];
-        const seen = new Set();
+        const out = [], seen = new Set();
         for (const r of roots) {
             if (!r.isConnected) continue;
-            if (r.matches?.(selector) && !seen.has(r)) {
-                seen.add(r);
-                out.push(r);
-            }
+            if (r.matches?.(selector) && !seen.has(r)) { seen.add(r); out.push(r); }
             const nested = r.querySelectorAll?.(selector);
-            if (nested?.length) {
-                for (const n of nested) {
-                    if (!seen.has(n)) {
-                        seen.add(n);
-                        out.push(n);
-                    }
-                }
-            }
+            if (nested?.length) for (const n of nested) if (!seen.has(n)) { seen.add(n); out.push(n); }
         }
         return out;
     }
@@ -57,12 +46,7 @@
         btn.dataset.twOwn = "1";
         btn.setAttribute("aria-label", label);
         btn.innerHTML = svgHtml;
-        btn.addEventListener("click", (e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            btn.blur?.();
-            onClick();
-        });
+        btn.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); btn.blur?.(); onClick(); });
         return btn;
     }
 
@@ -340,10 +324,27 @@
         videoRecoveryMap.delete(v);
     }
 
+    function findActiveVideo(btn) {
+        const direct = (btn.closest(VIDEO_HOST_SEL) || btn.closest('article[data-testid="tweet"]'))?.querySelector("video");
+        if (direct) return direct;
+        for (let p = btn.parentElement, h = 0; p && h < 6 && p !== document.body; p = p.parentElement, h++) {
+            const vs = p.querySelectorAll?.("video");
+            if (vs?.length === 1) return vs[0];
+        }
+        const vw = window.innerWidth || 0, vh = window.innerHeight || 0;
+        let best = null, bestArea = 0;
+        for (const v of document.querySelectorAll("video")) {
+            const r = v.getBoundingClientRect();
+            const area = Math.max(0, Math.min(r.right, vw) - Math.max(r.left, 0)) * Math.max(0, Math.min(r.bottom, vh) - Math.max(r.top, 0));
+            if (area > bestArea) { bestArea = area; best = v; }
+        }
+        return best;
+    }
+
     function computeBufferedNudge(v, tries) {
         const b = v.buffered;
         if (!b || b.length === 0) return null;
-        const cur = v.currentTime || 0, dur = v.duration;
+        const cur = v.currentTime || 0, dur = v.duration, shortClip = Number.isFinite(dur) && dur < 3;
         let rs = b.start(0), re = b.end(0);
         for (let i = 0; i < b.length; i++) {
             const s = b.start(i), e = b.end(i);
@@ -352,8 +353,8 @@
         let maxSafe = re - 0.05;
         if (Number.isFinite(dur) && dur > 0.4) maxSafe = Math.min(maxSafe, dur - 0.2);
         if (maxSafe <= cur + 0.02) return null;
-        if (cur < rs - 0.01) return Math.min(rs + 0.05, maxSafe);
-        const nudge = tries === 0 ? 0.25 : ((Number.isFinite(dur) && dur < 3) ? 0.5 : 1.0);
+        if (cur < rs - 0.01) return Math.min(rs + 0.08, maxSafe);
+        const nudge = tries === 0 ? (shortClip ? 0.25 : 0.5) : (shortClip ? 0.6 : 1.2);
         const target = Math.min(Math.max(rs + 0.05, cur + nudge), maxSafe);
         return target > cur + 0.02 ? target : null;
     }
@@ -366,8 +367,7 @@
         if (v.dataset.twRecoverSrc !== src) { v.dataset.twRecoverSrc = src; v.dataset.twRecoverTries = "0"; }
         if (fromPlayTap) v.dataset.twRecoverTries = "0";
         if (Number(v.dataset.twRecoverTries || 0) >= 2) return;
-        const startTime = v.currentTime || 0;
-        const st = { fromPlayTap, timer: 0, waitTimer: 0, cleanup: null };
+        const startTime = v.currentTime || 0, st = { fromPlayTap, timer: 0, waitTimer: 0, cleanup: null };
         const isStalled = () => v.isConnected && !v.ended && (fromPlayTap || !v.paused) && Math.abs((v.currentTime || 0) - startTime) < 0.02;
         const attemptNudge = () => {
             const tries = Number(v.dataset.twRecoverTries || 0);
@@ -375,7 +375,10 @@
             const target = computeBufferedNudge(v, tries);
             v.dataset.twRecoverTries = String(tries + 1);
             clearVideoRecovery(v);
-            if (target !== null) try { v.currentTime = target; } catch (_) {}
+            if (target !== null) {
+                v.addEventListener("seeked", () => { if (v.isConnected && !v.ended) try { v.play()?.catch?.(() => {}); } catch (_) {} }, { once: true });
+                try { v.currentTime = target; } catch (_) {}
+            }
             try { v.play()?.catch?.(() => {}); } catch (_) {}
             if (tries === 0 && target !== null) scheduleVideoRecovery(v, false);
         };
@@ -388,21 +391,18 @@
             for (const ev of evs) v.addEventListener(ev, onReady);
             st.cleanup = () => { for (const ev of evs) v.removeEventListener(ev, onReady); };
             st.waitTimer = setTimeout(() => clearVideoRecovery(v), 3500);
-        }, fromPlayTap ? 240 : 320);
+        }, fromPlayTap ? 180 : 280);
         videoRecoveryMap.set(v, st);
     }
 
-    document.addEventListener("pointerdown", (e) => {
+    const matchPlayBtn = (e) => {
         const btn = e.isTrusted ? e.target?.closest?.('button, [role="button"]') : null;
-        if (!btn) return;
+        if (!btn) return null;
         const label = (btn.getAttribute("aria-label") || "").trim();
-        if (!PLAY_BTN_LABEL_RE.test(label) && btn.getAttribute("data-testid") !== "playButton") return;
-        const host = btn.closest(VIDEO_HOST_SEL) || btn.closest('article[data-testid="tweet"]');
-        const v = host?.querySelector("video") || document.querySelector('[role="dialog"] video, [data-testid="swipeToDismiss"] video');
-        if (!v) return;
-        v.dataset.twUserPlayed = "true";
-        scheduleVideoRecovery(v, true);
-    }, { passive: true, capture: true });
+        return (PLAY_BTN_LABEL_RE.test(label) || btn.getAttribute("data-testid") === "playButton") ? btn : null;
+    };
+    document.addEventListener("pointerdown", (e) => { const b = matchPlayBtn(e); const v = b && findActiveVideo(b); if (v) v.dataset.twUserPlayed = "true"; }, { passive: true, capture: true });
+    document.addEventListener("click", (e) => { const b = matchPlayBtn(e); const v = b && findActiveVideo(b); if (v) { v.dataset.twUserPlayed = "true"; scheduleVideoRecovery(v, true); } }, { passive: true, capture: true });
 
     function enforceVideoAutoplayPause(cfg, roots, fullScan) {
         const blockAutoplay = Boolean(cfg.disableVideoAutoplay);

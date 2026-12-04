@@ -71,6 +71,7 @@ fun TwitterWebView(
     onMainFrameError: (String?) -> Unit = {},
     onRendererCrash: () -> Unit = {},
     onPullRefresh: () -> Unit = {},
+    onMediaOverlayChange: (Boolean) -> Unit = {},
     onWebViewAttached: () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -97,6 +98,7 @@ fun TwitterWebView(
     val latestOnMainFrameError by rememberUpdatedState(onMainFrameError)
     val latestOnRendererCrash by rememberUpdatedState(onRendererCrash)
     val latestOnPullRefresh by rememberUpdatedState(onPullRefresh)
+    val latestOnMediaOverlayChange by rememberUpdatedState(onMediaOverlayChange)
     val latestOnWebViewAttached by rememberUpdatedState(onWebViewAttached)
 
     var pendingFileCallback by remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
@@ -144,11 +146,7 @@ fun TwitterWebView(
         navInsetBottomRef.set(navInsetBottomDp)
     }
 
-    LaunchedEffect(webViewAttached) {
-        if (webViewAttached) {
-            latestOnWebViewAttached()
-        }
-    }
+    LaunchedEffect(webViewAttached) { if (webViewAttached) latestOnWebViewAttached() }
 
     LaunchedEffect(webViewAttached, config.disableVideoAutoplay) {
         val wv = ownedWebViewRef.get() ?: return@LaunchedEffect
@@ -283,6 +281,7 @@ fun TwitterWebView(
                         latestOnShowLinkActions(url)
                     },
                     onPullToRefreshModalChange = { open -> controller.updatePullToRefresh(modalOpen = open) },
+                    onMediaOverlayChange = { active -> latestOnMediaOverlayChange(active) },
                     onReportHomeFeeds = { json -> latestOnReportHomeFeeds(json) },
                     onThemeColorChange = { colorInt ->
                         themeColorRef.set(colorInt)

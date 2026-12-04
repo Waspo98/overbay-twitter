@@ -10,7 +10,6 @@
     let activeGlassObsEl = null, activeHdrH = 0, glassResizeObs = null, resizeRaf = 0;
 
     const isChatPath = () => location.pathname.startsWith("/messages") || location.pathname.startsWith("/i/chat");
-    const MEDIA_ACT_SEL = '[data-testid="reply"],[data-testid="retweet"],[data-testid="unretweet"],[data-testid="like"],[data-testid="unlike"],[data-testid="bookmark"],[data-testid="removeBookmark"]';
 
     const hasBackdropFilter = (cs) => Boolean(cs && ((cs.backdropFilter && cs.backdropFilter !== "none") || (cs.webkitBackdropFilter && cs.webkitBackdropFilter !== "none")));
     function parseRgba(raw) {
@@ -355,46 +354,6 @@
     window.addEventListener("popstate", () => { lastScrollPath = location.pathname; resetBottomScrollTracker(); }, { passive: true });
     window.addEventListener("resize", () => { if (!resizeRaf) resizeRaf = requestAnimationFrame(() => { resizeRaf = 0; syncNavInsets(); }); }, { passive: true });
 
-    function syncMediaModalBottomInsets(inset, vh) {
-        if (inset <= 0 || vh <= 0) return;
-        const threshold = vh - inset - 36, isMediaPath = location.pathname.includes("/photo/") || location.pathname.includes("/video/");
-        const dlgs = Array.from(document.querySelectorAll('[role="dialog"]:not([data-testid="sheetDialog"]), [data-testid="swipeToDismiss"]'));
-        if (dlgs.length === 0 && isMediaPath) { const m = document.querySelector('main[role="main"]'); if (m) dlgs.push(m); }
-        for (const dlg of dlgs) {
-            if (dlg.getAttribute("data-testid") === "Drawer" || dlg.closest?.('[data-testid="Drawer"]')) continue;
-            const isMain = dlg.tagName === "MAIN";
-            const isSwipe = dlg.matches?.('[data-testid="swipeToDismiss"]') || Boolean(dlg.querySelector?.('[data-testid="swipeToDismiss"]'));
-            if (!isSwipe && !isMediaPath && !(dlg.querySelector?.("video") && dlg.getBoundingClientRect().height >= vh * 0.72)) continue;
-            let targets = [];
-            for (const g of dlg.querySelectorAll('[role="group"]')) if (g.querySelector?.(MEDIA_ACT_SEL)) targets.push(g);
-            if (targets.length === 0) targets = Array.from(dlg.querySelectorAll('[role="slider"]'));
-            for (const bar of targets) {
-                if (bar.closest?.('[data-tw-media-bottom-pad="true"]')) continue;
-                const br = bar.getBoundingClientRect();
-                if (br.height <= 0 || br.top <= vh * 0.45 || br.bottom < threshold) continue;
-                let dock = bar, dockPos = getComputedStyle(bar).position;
-                for (let cur = bar.parentElement, hops = 0; cur && hops < 4 && cur !== dlg && cur !== document.body && cur.id !== "layers"; cur = cur.parentElement, hops++) {
-                    if (cur.matches?.('[data-testid="swipeToDismiss"], [role="dialog"]') || cur.querySelector?.('video, img[src*="/media/"]')) break;
-                    const cr = cur.getBoundingClientRect();
-                    if (cr.height <= 0 || cr.height > 260 || cr.height >= vh * 0.45) break;
-                    if (cr.bottom >= threshold) {
-                        dock = cur;
-                        dockPos = getComputedStyle(cur).position;
-                        if (dockPos === "fixed" || dockPos === "absolute") break;
-                    }
-                }
-                if ((isMain && dockPos !== "fixed" && dockPos !== "absolute") || dock.getAttribute("data-tw-media-bottom-pad") === "true") continue;
-                const baseH = Math.round(dock.getBoundingClientRect().height);
-                const origPad = Math.round(parseFloat(getComputedStyle(dock).paddingBottom) || 0);
-                if (baseH > 0) {
-                    dock.style.setProperty("--tw-media-base-h", `${baseH}px`);
-                    dock.style.setProperty("--tw-media-orig-pad", `${origPad}px`);
-                    dock.setAttribute("data-tw-media-bottom-pad", "true");
-                }
-            }
-        }
-    }
-
     function syncNavInsets() {
         const root = document.documentElement;
         if (!root) return;
@@ -407,6 +366,7 @@
         if (root.dataset.twNavInset !== flag) root.dataset.twNavInset = flag;
         const vw = window.innerWidth || 0, vh = window.innerHeight || 0;
         syncTopInsets(topInset, vw, vh);
+        window.__TW_VIEWPORT__?.syncMediaModalChrome?.(topInset, inset, vw, vh);
         if (inset <= 0) return;
         const bottomBar = document.querySelector('[data-testid="BottomBar"]');
         let bottomBarHeight = 0;
@@ -428,7 +388,6 @@
             const host = findFixedHost(el, 5, 6, 220);
             if (host && host.getAttribute("data-tw-bottom-bar-surface") !== "true" && host.getAttribute("data-tw-fixed-bottom-pad") !== "true") host.setAttribute("data-tw-fixed-bottom-pad", "true");
         }
-        syncMediaModalBottomInsets(inset, vh);
         const toast = document.querySelector('[data-testid="toast"]');
         if (toast && vh > 0) syncBottomOffsetHost(findFixedHost(toast, 3, 180, 140), vh, Math.max(inset + 76, bottomBarHeight > 0 ? Math.round(bottomBarHeight) + 16 : 0));
     }

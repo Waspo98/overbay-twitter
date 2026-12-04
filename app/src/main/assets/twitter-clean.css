@@ -262,11 +262,12 @@ html[data-tw-top-inset="true"] #tw-status-bar-glass {
 html[data-tw-top-inset="true"][data-tw-bottom-hidden="true"] #tw-status-bar-glass[data-tw-glass-autohide="true"] {
     transform: translate3d(0, calc(-1 * var(--tw-top-hdr-h, 0px)), 0);
 }
-html[data-tw-top-inset="true"]:has([data-testid="swipeToDismiss"]) #tw-status-bar-glass {
+html[data-tw-top-inset="true"]:has([data-testid="swipeToDismiss"]) #tw-status-bar-glass,
+html[data-tw-media-fullscreen="true"] #tw-status-bar-glass {
     display: none !important;
 }
-html[data-tw-top-inset="true"] [data-testid="primaryColumn"],
-html[data-tw-top-inset="true"] main[role="main"]:not(:has([data-testid="primaryColumn"])) {
+html[data-tw-top-inset="true"]:not([data-tw-media-fullscreen="true"]) [data-testid="primaryColumn"],
+html[data-tw-top-inset="true"]:not([data-tw-media-fullscreen="true"]) main[role="main"]:not(:has([data-testid="primaryColumn"])) {
     padding-top: var(--tw-nav-inset-top, 0px) !important;
     box-sizing: border-box !important;
 }
@@ -342,6 +343,7 @@ html[data-tw-capturing="true"] [data-tw-capture-target="true"] [data-testid="car
 }
 html[data-tw-top-inset="true"] #layers:has([data-testid="Drawer"], [role="dialog"], [role="menu"], [data-testid="Dropdown"]),
 html[data-tw-top-inset="true"] #layers > *:has([data-testid="Drawer"], [role="dialog"], [role="menu"], [data-testid="Dropdown"]),
+html[data-tw-media-fullscreen="true"] #layers,
 html[data-tw-top-inset="true"] [data-testid="Drawer"] {
     z-index: 10000 !important;
 }
@@ -368,7 +370,8 @@ html[data-tw-top-inset="true"] [data-tw-top-overlay-pad="true"] {
     pointer-events: none !important;
 }
 html[data-tw-top-inset="true"] [data-testid="swipeToDismiss"] [aria-label="Close"],
-html[data-tw-top-inset="true"] [data-testid="swipeToDismiss"] [data-testid="app-bar-close"] {
+html[data-tw-top-inset="true"] [data-testid="swipeToDismiss"] [data-testid="app-bar-close"],
+html[data-tw-top-inset="true"] [data-tw-media-top-offset="true"] {
     margin-top: var(--tw-nav-inset-top, 0px) !important;
 }
 
@@ -401,8 +404,8 @@ html[data-tw-nav-inset="true"] [data-testid="sheetDialog"] {
     padding-bottom: var(--tw-nav-inset-bottom, 0px) !important;
     box-sizing: border-box !important;
 }
-html[data-tw-nav-inset="true"] [data-testid="primaryColumn"],
-html[data-tw-nav-inset="true"] main[role="main"]:not(:has([data-testid="primaryColumn"])) {
+html[data-tw-nav-inset="true"]:not([data-tw-media-fullscreen="true"]) [data-testid="primaryColumn"],
+html[data-tw-nav-inset="true"]:not([data-tw-media-fullscreen="true"]) main[role="main"]:not(:has([data-testid="primaryColumn"])) {
     padding-bottom: var(--tw-nav-inset-bottom, 0px) !important;
     box-sizing: border-box !important;
 }

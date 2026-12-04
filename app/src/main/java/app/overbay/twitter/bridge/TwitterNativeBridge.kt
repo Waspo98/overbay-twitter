@@ -19,6 +19,7 @@ class TwitterNativeBridge(
     private val onOpenSettings: (haptic: Boolean) -> Unit,
     private val onShowLinkActions: (String) -> Unit,
     private val onPullToRefreshModalChange: (Boolean) -> Unit = {},
+    private val onMediaOverlayChange: (Boolean) -> Unit = {},
     private val onReportHomeFeeds: (String) -> Unit = {},
     private val onThemeColorChange: (Int) -> Unit = {},
     private val onSetThemeMode: (String) -> Unit = {},
@@ -39,6 +40,7 @@ class TwitterNativeBridge(
             "showLinkActions" -> showLinkActions(obj.optString("url", ""))
             "showToast" -> showToast(obj.optString("message", ""))
             "setPullToRefreshModalOpen" -> setPullToRefreshModalOpen(obj.optBoolean("open", false))
+            "setMediaOverlayActive" -> setMediaOverlayActive(obj.optBoolean("active", false))
             "reportHomeFeeds" -> reportHomeFeeds(obj.optString("feedsJson", ""))
             "onThemeColorChanged" -> onThemeColorChanged(obj.optString("hexColor", ""))
             "setThemeMode" -> setThemeMode(obj.optString("mode", ""))
@@ -100,6 +102,11 @@ class TwitterNativeBridge(
     @JavascriptInterface
     fun setPullToRefreshModalOpen(open: Boolean) {
         postToMain { onPullToRefreshModalChange(open) }
+    }
+
+    @JavascriptInterface
+    fun setMediaOverlayActive(active: Boolean) {
+        postToMain { onMediaOverlayChange(active) }
     }
 
     @JavascriptInterface

@@ -26,9 +26,9 @@
     const dirtyRoots = new Set();
     const NAV_INSET_TESTIDS = new Set([
         "FloatingActionButtons_Tweet_Button", "inline_reply_offscreen", "dmComposerTextInput", "toolBar", "toast",
-        "app-bar-back", "SearchBox_Search_Input"
+        "app-bar-back", "SearchBox_Search_Input", "videoPlayer", "videoComponent", "reply", "like"
     ]);
-    const NAV_INSET_SELECTOR = '[data-testid="FloatingActionButtons_Tweet_Button"], [data-testid="inline_reply_offscreen"], [data-testid="dmComposerTextInput"], [data-testid="toolBar"], [data-testid="toast"], [data-testid="app-bar-back"], [data-testid="SearchBox_Search_Input"]';
+    const NAV_INSET_SELECTOR = '[data-testid="FloatingActionButtons_Tweet_Button"], [data-testid="inline_reply_offscreen"], [data-testid="dmComposerTextInput"], [data-testid="toolBar"], [data-testid="toast"], [data-testid="app-bar-back"], [data-testid="SearchBox_Search_Input"], [data-testid="videoPlayer"], [data-testid="videoComponent"], [data-testid="reply"], [data-testid="like"]';
 
     const getCfg = () => window.__TWITTER_CONFIG__ || {};
     const queryWithinRoots = (roots, fullScan, selector) => window.__TW_FEATURES__.queryWithinRoots(roots, fullScan, selector);
@@ -321,7 +321,8 @@
     }
 
     function syncPullRefreshState() {
-        const dialogOpen = Boolean(document.querySelector('[role="dialog"], [data-testid="swipeToDismiss"]'));
+        const dialogOpen = Boolean(document.querySelector('[role="dialog"], [data-testid="swipeToDismiss"]'))
+            || document.documentElement?.dataset?.twMediaFullscreen === "true";
         if (dialogOpen !== lastDialogOpen) {
             lastDialogOpen = dialogOpen;
             window.TwitterBridge?.setPullToRefreshModalOpen?.(dialogOpen);
@@ -361,7 +362,7 @@
         }
         if (window.__TW_FEATURES__.handleHomeTabs(cfg, checkTabs)) tabsDirty = false;
         window.__TW_FEATURES__.enhanceTweetsAndProfiles(cfg, roots, fullScan);
-        if (checkDialog && syncPullRefreshState()) {
+        if ((checkDialog || effectiveCheckNavInsets) && syncPullRefreshState()) {
             window.__TW_FEATURES__.upgradeLightboxImages(cfg);
         }
         window.__TW_FEATURES__.enforceVideoAutoplayPause(cfg, roots, fullScan);

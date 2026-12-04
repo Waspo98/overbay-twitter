@@ -116,6 +116,7 @@ fun TwitterAppScreen(
     var longPressedLinkUrl by remember { mutableStateOf<String?>(null) }
     var canGoBack by remember { mutableStateOf(false) }
     var customVideoView by remember { mutableStateOf<View?>(null) }
+    var isMediaOverlayActive by remember { mutableStateOf(false) }
     var appliedGraphQlConfig by remember { mutableStateOf(config) }
     val sessionStatsFlow = remember { MutableStateFlow(SessionFilterStats()) }
     var mainFrameError by remember { mutableStateOf<String?>(null) }
@@ -142,6 +143,7 @@ fun TwitterAppScreen(
         view = view,
         surfaceTheme = surfaceTheme,
         isFullscreenVideo = customVideoView != null,
+        isDarkMediaOverlay = isMediaOverlayActive,
         systemBarSyncToken = systemBarSyncToken,
         onLightSystemBarsChange = onLightSystemBarsChange
     )
@@ -194,6 +196,7 @@ fun TwitterAppScreen(
         reflowTouchedWebView = false
         isWebViewAttached = false
         customVideoView = null
+        isMediaOverlayActive = false
         canGoBack = false
         mainFrameError = null
         controller.updatePullToRefresh(modalOpen = false)
@@ -321,6 +324,7 @@ fun TwitterAppScreen(
                     onMainFrameError = { err -> mainFrameError = err },
                     onRendererCrash = { recreateWebView(clearCustomView = false) },
                     onPullRefresh = { appliedGraphQlConfig = repository.config.value },
+                    onMediaOverlayChange = { active -> isMediaOverlayActive = active },
                     onWebViewAttached = { isWebViewAttached = true },
                     modifier = Modifier
                         .fillMaxSize()

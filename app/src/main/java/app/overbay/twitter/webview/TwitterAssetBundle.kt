@@ -153,6 +153,7 @@ class TwitterAssetBundle internal constructor(
                     showLinkActions: (url) => post({ type: "showLinkActions", url: String(url || "") }),
                     showToast: (message) => post({ type: "showToast", message: String(message || "") }),
                     setPullToRefreshModalOpen: (open) => post({ type: "setPullToRefreshModalOpen", open: Boolean(open) }),
+                    setMediaOverlayActive: (active) => post({ type: "setMediaOverlayActive", active: Boolean(active) }),
                     reportHomeFeeds: (feedsJson) => post({ type: "reportHomeFeeds", feedsJson: String(feedsJson || "") }),
                     onThemeColorChanged: (hexColor) => post({ type: "onThemeColorChanged", hexColor: String(hexColor || "") }),
                     setThemeMode: (mode) => post({ type: "setThemeMode", mode: String(mode || "") }),

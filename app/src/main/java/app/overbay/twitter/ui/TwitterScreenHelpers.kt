@@ -70,11 +70,12 @@ internal fun SyncSystemBarsEffect(
     view: View,
     surfaceTheme: TwitterSurfaceTheme,
     isFullscreenVideo: Boolean,
+    isDarkMediaOverlay: Boolean = false,
     systemBarSyncToken: Int = 0,
     onLightSystemBarsChange: (Boolean) -> Unit = {}
 ) {
     val latestOnLightSystemBarsChange by rememberUpdatedState(onLightSystemBarsChange)
-    val lightBars = surfaceTheme.isLight && !isFullscreenVideo
+    val lightBars = surfaceTheme.isLight && !isFullscreenVideo && !isDarkMediaOverlay
     SideEffect {
         latestOnLightSystemBarsChange(lightBars)
     }
