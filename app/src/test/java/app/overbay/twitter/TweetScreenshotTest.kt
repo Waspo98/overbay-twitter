@@ -7,6 +7,7 @@ import app.overbay.twitter.screenshot.TweetScreenshotCapturer
 import app.overbay.twitter.screenshot.TweetScreenshotExporter
 import app.overbay.twitter.screenshot.TweetScreenshotFormatter
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -117,6 +118,12 @@ class TweetScreenshotTest {
                 webViewHeightPx = 2100
             )
         )
+
+        // Upward layout drift detection catches collapsed virtual cells above the target tweet
+        assertTrue(TweetScreenshotCapturer.hasUpwardLayoutDrift(rectTopCss = -700.0, scale = 3.0, capturedPxY = 2064))
+        assertFalse(TweetScreenshotCapturer.hasUpwardLayoutDrift(rectTopCss = -680.0, scale = 3.0, capturedPxY = 2064))
+        assertFalse(TweetScreenshotCapturer.hasUpwardLayoutDrift(rectTopCss = -688.0, scale = 3.0, capturedPxY = 2064))
+        assertFalse(TweetScreenshotCapturer.hasUpwardLayoutDrift(rectTopCss = -700.0, scale = 0.0, capturedPxY = 2064))
     }
 
     @Test

@@ -8,10 +8,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
-import org.json.JSONArray
 
 /**
  * Synchronous SharedPreferences-backed repository for [TwitterModConfig].
@@ -69,13 +71,13 @@ class TwitterConfigRepository(
 
     fun updateDetectedHomeFeedsFromJson(rawJson: String) {
         val parsed = runCatching {
-            val arr = JSONArray(rawJson)
-            buildList(arr.length()) {
-                for (i in 0 until arr.length()) {
-                    val obj = arr.optJSONObject(i) ?: continue
-                    val name = obj.optString("name", "").trim()
+            val arr = json.parseToJsonElement(rawJson) as? JsonArray ?: return
+            buildList(arr.size) {
+                for (elem in arr) {
+                    val obj = elem as? JsonObject ?: continue
+                    val name = (obj["name"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
                     if (name.isEmpty()) continue
-                    val kind = when (obj.optString("kind", "").lowercase()) {
+                    val kind = when ((obj["kind"] as? JsonPrimitive)?.contentOrNull?.lowercase()) {
                         "core" -> HomeFeedKind.CORE
                         "list" -> HomeFeedKind.LIST
                         else -> HomeFeedKind.SUGGESTED
@@ -107,6 +109,42 @@ class TwitterConfigRepository(
                 updated.copy(defaultHomeFeed = fallback)
             } else {
                 updated
+            }
+        }
+    }
+
+    fun setStripSuggestedHomeFeeds(strip: Boolean) {
+        updateConfig { current ->
+            val next = current.copy(stripSuggestedHomeFeeds = strip)
+            if (!strip) return@updateConfig next
+            val ordered = next.orderedHomeFeeds(_detectedHomeFeeds.value)
+            val visible = ordered.filter { next.isHomeFeedVisible(it) }
+            if (visible.isNotEmpty()) {
+                return@updateConfig if (visible.any { it.name.equals(next.defaultHomeFeed, ignoreCase = true) }) {
+                    next
+                } else {
+                    next.copy(defaultHomeFeed = visible.first().name)
+                }
+            }
+            val activeSuggested = ordered.firstOrNull {
+                it.kind == HomeFeedKind.SUGGESTED && it.name.equals(next.defaultHomeFeed, ignoreCase = true)
+            }
+            if (activeSuggested != null) {
+                next.copy(
+                    hiddenHomeFeeds = next.hiddenHomeFeeds.filterNot { it.equals(activeSuggested.name, ignoreCase = true) },
+                    pinnedHomeFeeds = if (next.pinnedHomeFeeds.any { it.equals(activeSuggested.name, ignoreCase = true) }) {
+                        next.pinnedHomeFeeds
+                    } else {
+                        next.pinnedHomeFeeds + activeSuggested.name
+                    }
+                )
+            } else {
+                val fallback = ordered.firstOrNull { it.kind == HomeFeedKind.CORE } ?: ordered.firstOrNull()
+                    ?: return@updateConfig next
+                next.copy(
+                    defaultHomeFeed = fallback.name,
+                    hiddenHomeFeeds = next.hiddenHomeFeeds.filterNot { it.equals(fallback.name, ignoreCase = true) }
+                )
             }
         }
     }

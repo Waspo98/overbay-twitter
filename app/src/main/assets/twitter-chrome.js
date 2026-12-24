@@ -104,17 +104,17 @@
         const override = root.dataset.twSurfaceOverride || "";
         const bodyRgb = parseRgba(getComputedStyle(document.body).backgroundColor);
         const hasOpaqueBody = Boolean(bodyRgb && bodyRgb[3] >= 0.1);
-        const isLight = override
-            ? false
-            : (hasOpaqueBody ? (bodyRgb[0] + bodyRgb[1] + bodyRgb[2]) > 380 : !window.__TW_THEME__?.isEffectiveDarkScheme?.());
-        const isDim = override === "dim" || (
-            !override && hasOpaqueBody &&
+        const bodyIsLight = hasOpaqueBody ? (bodyRgb[0] + bodyRgb[1] + bodyRgb[2]) > 380 : !window.__TW_THEME__?.isEffectiveDarkScheme?.();
+        const effectiveOverride = bodyIsLight ? "" : override;
+        const isLight = effectiveOverride ? false : bodyIsLight;
+        const isDim = effectiveOverride === "dim" || (
+            !effectiveOverride && hasOpaqueBody &&
             bodyRgb[0] >= 15 && bodyRgb[0] <= 30 && bodyRgb[1] >= 25 && bodyRgb[1] <= 42 && bodyRgb[2] >= 35 && bodyRgb[2] <= 55
         );
         let bg = isDim ? "rgba(21, 32, 43, 0.78)" : (isLight ? "rgba(255, 255, 255, 0.85)" : "rgba(0, 0, 0, 0.65)");
         let blur = "blur(12px)";
 
-        if (!override && glassEl) {
+        if (!effectiveOverride && glassEl) {
             if (!glassEl.dataset.twOrigGlassBg && glassEl.getAttribute("data-tw-top-bar-clear-glass") !== "true") {
                 const gcs = getComputedStyle(glassEl);
                 if (hasBackdropFilter(gcs)) {

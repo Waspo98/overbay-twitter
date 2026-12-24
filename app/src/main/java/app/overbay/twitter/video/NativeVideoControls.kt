@@ -63,9 +63,8 @@ internal fun NativeVideoControls(
     onToggleMute: () -> Unit,
     onCycleSpeed: () -> Unit,
     onDownload: () -> Unit,
-    onSeekStart: (Long) -> Unit,
     onSeekChange: (Long) -> Unit,
-    onSeekFinished: (Long) -> Unit,
+    onSeekFinished: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Box(modifier = modifier.fillMaxSize()) {
@@ -203,11 +202,8 @@ internal fun NativeVideoControls(
                         val safePos = positionMs.coerceIn(0L, durationMs)
                         Slider(
                             value = safePos.toFloat(),
-                            onValueChange = { next ->
-                                onSeekStart(next.toLong())
-                                onSeekChange(next.toLong())
-                            },
-                            onValueChangeFinished = { onSeekFinished(safePos) },
+                            onValueChange = { next -> onSeekChange(next.toLong()) },
+                            onValueChangeFinished = onSeekFinished,
                             valueRange = 0f..durationMs.toFloat(),
                             colors = SliderDefaults.colors(
                                 thumbColor = TwitterBlue,

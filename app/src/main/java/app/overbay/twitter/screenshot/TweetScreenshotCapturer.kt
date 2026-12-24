@@ -126,6 +126,7 @@ object TweetScreenshotCapturer {
 
             var capturedPxY = 0
             var sliceCount = 0
+            var driftRetries = 0
             var lastScrollY = Double.NaN
 
             if (fitsWithoutScroll) {
@@ -134,15 +135,7 @@ object TweetScreenshotCapturer {
                 current = parseMetrics(
                     evaluateJs(webView, "window.__TW_SCREENSHOT__ ? window.__TW_SCREENSHOT__.measure() : null")
                 ) ?: current
-                val bounds = computeSliceBounds(
-                    metrics = current,
-                    scale = scale,
-                    capturedPxY = 0,
-                    targetWidthPx = targetWidthPx,
-                    targetFullHeightPx = targetFullHeightPx,
-                    webViewWidthPx = webView.width,
-                    webViewHeightPx = webView.height
-                )
+                val bounds = computeSliceBounds(current, scale, 0, targetWidthPx, targetFullHeightPx, webView.width, webView.height)
                 if (bounds != null) {
                     val sliceBmp = copySlice(window, webView, viewLoc, windowWidth, windowHeight, bounds)
                     if (sliceBmp != null) {
@@ -155,11 +148,7 @@ object TweetScreenshotCapturer {
 
             while (capturedPxY < targetFullHeightPx && sliceCount < MAX_SLICES) {
                 sliceCount++
-                val desiredScrollY = computeDesiredScrollY(
-                    docTopCss = current.docTop,
-                    capturedPxY = capturedPxY,
-                    scale = scale
-                )
+                val desiredScrollY = computeDesiredScrollY(current.docTop, capturedPxY, scale)
                 val scrolledRaw = evaluateJs(
                     webView,
                     "window.__TW_SCREENSHOT__ ? window.__TW_SCREENSHOT__.scrollToAndMeasure($desiredScrollY) : null"
@@ -169,30 +158,21 @@ object TweetScreenshotCapturer {
                 current = parseMetrics(
                     evaluateJs(webView, "window.__TW_SCREENSHOT__ ? window.__TW_SCREENSHOT__.measure() : null")
                 ) ?: current
-
-                val bounds = computeSliceBounds(
-                    metrics = current,
-                    scale = scale,
-                    capturedPxY = capturedPxY,
-                    targetWidthPx = targetWidthPx,
-                    targetFullHeightPx = targetFullHeightPx,
-                    webViewWidthPx = webView.width,
-                    webViewHeightPx = webView.height
-                ) ?: break
-
-                val sliceBmp = copySlice(window, webView, viewLoc, windowWidth, windowHeight, bounds)
-                    ?: break
+                if (hasUpwardLayoutDrift(current.rectTop, scale, capturedPxY) && driftRetries < 2) {
+                    driftRetries++
+                    continue
+                }
+                driftRetries = 0
+                val bounds = computeSliceBounds(current, scale, capturedPxY, targetWidthPx, targetFullHeightPx, webView.width, webView.height) ?: break
+                val sliceBmp = copySlice(window, webView, viewLoc, windowWidth, windowHeight, bounds) ?: break
                 stitchCanvas.drawBitmap(sliceBmp, 0f, capturedPxY.toFloat(), null)
                 val copiedH = sliceBmp.height
                 sliceBmp.recycle()
                 if (copiedH <= 0) break
                 capturedPxY += copiedH
-
                 val scrollStuck = !lastScrollY.isNaN() && kotlin.math.abs(current.scrollY - lastScrollY) < 1.0
                 lastScrollY = current.scrollY
-                if (scrollStuck && bounds.topInView + bounds.heightPx >= webView.height - 2) {
-                    break
-                }
+                if (scrollStuck && bounds.topInView + bounds.heightPx >= webView.height - 2) break
             }
 
             if (capturedPxY <= 0) {
@@ -321,6 +301,9 @@ object TweetScreenshotCapturer {
         if (webViewWidthPx <= 0 || viewportWidthCss <= 0.0) return 0.0
         return webViewWidthPx.toDouble() / viewportWidthCss
     }
+
+    internal fun hasUpwardLayoutDrift(rectTopCss: Double, scale: Double, capturedPxY: Int): Boolean =
+        scale > 0.0 && (rectTopCss * scale).roundToInt() + capturedPxY < 0
 
     internal fun computeDesiredScrollY(docTopCss: Double, capturedPxY: Int, scale: Double): Int {
         if (scale <= 0.0) return 0

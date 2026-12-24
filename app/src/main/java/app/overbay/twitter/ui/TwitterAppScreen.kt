@@ -154,8 +154,8 @@ fun TwitterAppScreen(
         onDeepLinkConsumed()
     }
 
-    LaunchedEffect(systemDark, isWebViewAttached) {
-        if (!isWebViewAttached || systemDark == lastObservedSystemDark) return@LaunchedEffect
+    LaunchedEffect(systemDark, isWebViewAttached, isActivityResumed) {
+        if (!isWebViewAttached || !isActivityResumed || systemDark == lastObservedSystemDark) return@LaunchedEffect
         lastObservedSystemDark = systemDark
         val currentConfig = repository.config.value
         if (currentConfig.themeMode == TwitterThemeMode.AUTO) {
@@ -164,7 +164,8 @@ fun TwitterAppScreen(
                 autoDarkVariant = currentConfig.autoDarkVariant,
                 isSystemDark = systemDark,
                 currentSurfaceProvider = { TwitterSurfaceTheme.fromColorInt(webThemeColorInt) },
-                allowReloadFallback = false
+                allowReloadFallback = true,
+                onPreviewColor = { previewColor -> webThemeColorInt = previewColor }
             )
         }
     }
@@ -308,7 +309,9 @@ fun TwitterAppScreen(
                     onPullRefresh = { appliedGraphQlConfig = repository.config.value },
                     onMediaOverlayChange = { active -> isMediaOverlayActive = active },
                     onOpenNativeVideo = { rawJson ->
-                        NativeVideoRequest.parseJson(rawJson)?.let { activeNativeVideo = it }
+                        val parsed = NativeVideoRequest.parseJson(rawJson)
+                        if (parsed != null) activeNativeVideo = parsed
+                        else controller.notifyNativeVideoClosed("", 0L, fallbackToWeb = true)
                     },
                     onWebViewAttached = { isWebViewAttached = true },
                     modifier = Modifier
@@ -357,6 +360,7 @@ fun TwitterAppScreen(
                 onSelectDefaultFeed = repository::setDefaultHomeFeed,
                 onSelectThemeMode = { mode -> applyThemeSelection(nextMode = mode) },
                 onSelectAutoDarkVariant = { variant -> applyThemeSelection(nextAutoVariant = variant) },
+                onToggleStripSuggested = repository::setStripSuggestedHomeFeeds,
                 onToggleFeedVisibility = repository::toggleHomeFeedVisibility,
                 onMoveFeed = repository::moveHomeFeed,
                 onUpdate = repository::updateConfig,

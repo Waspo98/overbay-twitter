@@ -48,17 +48,32 @@
         return location.pathname.match(/\/status\/([0-9]+)/)?.[1] || null;
     }
 
+    const TRUSTED_VIDEO_HOSTS = ["twimg.com", "x.com", "twitter.com"];
+    function isTrustedVideoUrl(rawUrl) {
+        if (typeof rawUrl !== "string" || !rawUrl) return false;
+        try {
+            const u = new URL(rawUrl);
+            if (u.protocol !== "https:") return false;
+            const host = u.hostname.toLowerCase();
+            return TRUSTED_VIDEO_HOSTS.some((d) => host === d || host.endsWith("." + d));
+        } catch (_) {
+            return false;
+        }
+    }
+
     function resolvePlayablePayload(container) {
         const videoEl = container.querySelector?.("video") || null;
         const poster = videoEl?.getAttribute("poster") || container.querySelector?.('img[src*="pbs.twimg.com"]')?.getAttribute("src") || "";
         const tweetId = resolveTweetIdForContainer(container) || "";
         const meta = window.__TW_CACHE__?.getVideoMeta?.(tweetId, poster) || null;
         const rawSrc = videoEl?.currentSrc || videoEl?.getAttribute("src") || "";
-        const directSrc = rawSrc.startsWith("https://") && !rawSrc.startsWith("blob:") ? rawSrc : "";
-        const primaryUrl = meta?.url || directSrc || meta?.hlsUrl || "";
+        const directSrc = isTrustedVideoUrl(rawSrc) ? rawSrc : "";
+        const metaUrl = isTrustedVideoUrl(meta?.url) ? meta.url : "";
+        const metaHls = isTrustedVideoUrl(meta?.hlsUrl) ? meta.hlsUrl : "";
+        const primaryUrl = metaUrl || directSrc || metaHls || "";
         if (!primaryUrl) return null;
-        const fallbackUrl = (meta?.url && meta?.hlsUrl && meta.hlsUrl !== primaryUrl)
-            ? meta.hlsUrl
+        const fallbackUrl = (metaUrl && metaHls && metaHls !== primaryUrl)
+            ? metaHls
             : (directSrc && directSrc !== primaryUrl ? directSrc : "");
         const isGif = Boolean(meta?.isGif || container.matches?.('[data-testid="gifPlayer"]') || container.closest?.('[data-testid="gifPlayer"]'));
         const positionMs = videoEl && Number.isFinite(videoEl.currentTime) && videoEl.currentTime > 0

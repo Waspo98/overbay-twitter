@@ -85,6 +85,7 @@ fun NativeVideoPlayerOverlay(
     var positionMs by remember(request) { mutableLongStateOf(request.startPositionMs) }
     var durationMs by remember(request) { mutableLongStateOf(0L) }
     var isScrubbing by remember(request) { mutableStateOf(false) }
+    val latestSeekTarget = remember(request) { longArrayOf(request.startPositionMs) }
     var seekBadgeText by remember(request) { mutableStateOf<String?>(null) }
     var seekBadgeToken by remember(request) { mutableIntStateOf(0) }
     var dragOffsetY by remember(request) { mutableFloatStateOf(0f) }
@@ -173,6 +174,7 @@ fun NativeVideoPlayerOverlay(
                 val dur = exoPlayer.duration
                 if (dur > 0L && dur != C.TIME_UNSET) durationMs = dur
                 positionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
+                latestSeekTarget[0] = positionMs
             }
             delay(if (isPlaying) 250L else 500L)
         }
@@ -245,12 +247,13 @@ fun NativeVideoPlayerOverlay(
                     )
                     useController = false
                     resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                    keepScreenOn = true
+                    keepScreenOn = isPlaying
                     player = exoPlayer
                 }
             },
             update = { view ->
                 if (view.player !== exoPlayer) view.player = exoPlayer
+                if (view.keepScreenOn != isPlaying) view.keepScreenOn = isPlaying
             },
             onRelease = { view ->
                 view.player = null
@@ -318,10 +321,14 @@ fun NativeVideoPlayerOverlay(
                         Toast.makeText(context, err.message ?: "Media download failed", Toast.LENGTH_SHORT).show()
                     }
             },
-            onSeekStart = { isScrubbing = true },
-            onSeekChange = { nextMs -> positionMs = nextMs },
-            onSeekFinished = { targetMs ->
-                exoPlayer.seekTo(targetMs)
+            onSeekChange = { nextMs ->
+                isScrubbing = true
+                val clamped = if (durationMs > 0L) nextMs.coerceIn(0L, durationMs) else nextMs.coerceAtLeast(0L)
+                latestSeekTarget[0] = clamped
+                positionMs = clamped
+            },
+            onSeekFinished = {
+                exoPlayer.seekTo(latestSeekTarget[0])
                 isScrubbing = false
             }
         )

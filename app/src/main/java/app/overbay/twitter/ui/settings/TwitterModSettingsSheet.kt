@@ -68,6 +68,7 @@ fun TwitterModSettingsSheet(
     onSelectDefaultFeed: (String) -> Unit,
     onSelectThemeMode: (TwitterThemeMode) -> Unit,
     onSelectAutoDarkVariant: (TwitterDarkVariant) -> Unit,
+    onToggleStripSuggested: (Boolean) -> Unit,
     onToggleFeedVisibility: (DetectedHomeFeed, Boolean) -> Unit,
     onMoveFeed: (String, Int) -> Unit,
     onUpdate: ((TwitterModConfig) -> TwitterModConfig) -> Unit,
@@ -247,7 +248,7 @@ fun TwitterModSettingsSheet(
                             config = config,
                             detectedFeeds = detectedHomeFeeds,
                             onSelectDefaultFeed = onSelectDefaultFeed,
-                            onToggleStripSuggested = { checked -> onUpdate { it.copy(stripSuggestedHomeFeeds = checked) } },
+                            onToggleStripSuggested = onToggleStripSuggested,
                             onToggleHideAddButton = { checked -> onUpdate { it.copy(hideAddFeedButton = checked) } },
                             onToggleFeedVisibility = onToggleFeedVisibility,
                             onMoveFeed = onMoveFeed

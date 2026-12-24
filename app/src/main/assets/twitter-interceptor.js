@@ -251,8 +251,8 @@
     function filterInstructionsList(instructions, url, cfg, mutes, state) {
         let mutated = false;
         const focalInfo = findFocalInfo(instructions, url), isBookmarks = url.includes("Bookmarks");
-        for (const inst of instructions) {
-            if (!inst || typeof inst !== "object") continue;
+        for (let i = instructions.length - 1; i >= 0; i--) {
+            const inst = instructions[i]; if (!inst || typeof inst !== "object") continue;
             if (Array.isArray(inst.entries)) {
                 const beforeLen = inst.entries.length;
                 inst.entries = inst.entries.filter((entry) => {
@@ -274,7 +274,7 @@
                 if (inst.moduleItems.length !== beforeMod) mutated = true;
             }
             if (inst.entry && recordDrop(classifyDropReason(inst.entry, inst.entry.entryId, cfg, mutes, focalInfo, isBookmarks), state)) {
-                delete inst.entry;
+                instructions.splice(i, 1);
                 mutated = true;
             }
         }

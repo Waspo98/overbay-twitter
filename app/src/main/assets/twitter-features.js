@@ -178,14 +178,32 @@
     }
 
     function resolveVideoTweetId(article, hasVideo) {
-        const quoteStatus = hasVideo.closest('[role="link"]')?.querySelector('a[href*="/status/"]')?.getAttribute("href")?.match(/\/status\/([0-9]+)/);
-        if (quoteStatus) return quoteStatus[1];
-        const links = article.querySelectorAll('a[href*="/status/"]');
-        for (const l of links) {
-            const m = l.getAttribute("href")?.match(/\/status\/([0-9]+)$/);
-            if (m) return m[1];
+        const quoteCard = hasVideo?.closest?.('[role="link"]');
+        if (quoteCard && article.contains(quoteCard)) {
+            const qm = quoteCard.querySelector('a[href*="/status/"]')?.getAttribute("href")?.match(/\/status\/([0-9]+)/);
+            if (qm) return qm[1];
         }
-        return links[0]?.getAttribute("href")?.match(/\/status\/([0-9]+)/)?.[1] || location.pathname.match(/\/status\/([0-9]+)/)?.[1] || null;
+        const headerTime = article.querySelector('[data-testid="User-Name"] time');
+        const headerMatch = headerTime?.closest('a[href*="/status/"]')?.getAttribute("href")?.match(/\/status\/([0-9]+)/);
+        if (headerMatch) return headerMatch[1];
+        for (const t of article.querySelectorAll("time")) {
+            if (t.closest('article[data-testid="tweet"]') !== article) continue;
+            const tQuote = t.closest('[role="link"]');
+            if (tQuote && article.contains(tQuote)) continue;
+            const tm = t.closest('a[href*="/status/"]')?.getAttribute("href")?.match(/\/status\/([0-9]+)/);
+            if (tm) return tm[1];
+        }
+        let firstMatch = null;
+        for (const l of article.querySelectorAll('a[href*="/status/"]')) {
+            if (l.closest('[data-testid="tweetText"]')) continue;
+            const lQuote = l.closest('[role="link"]');
+            if (lQuote && article.contains(lQuote)) continue;
+            const href = l.getAttribute("href") || "";
+            const exact = href.match(/\/status\/([0-9]+)$/);
+            if (exact) return exact[1];
+            if (!firstMatch) firstMatch = href.match(/\/status\/([0-9]+)/)?.[1] || null;
+        }
+        return firstMatch || location.pathname.match(/\/status\/([0-9]+)/)?.[1] || null;
     }
 
     function collectCandidateTweets(roots, fullScan) {
@@ -225,10 +243,13 @@
                 const tweetId = resolveVideoTweetId(article, hasVideo);
                 if (tweetId && actionGroup) {
                     actionGroup.appendChild(createIconBtn("tw-mod-dl-btn", "Download video", () => {
-                        const cached = window.__TW_CACHE__?.getVideoUrl(tweetId);
-                        const videoSrc = article.querySelector("video")?.getAttribute("src");
+                        const liveId = resolveVideoTweetId(article, hasVideo) || tweetId;
+                        const videoEl = hasVideo.matches?.("video") ? hasVideo : (hasVideo.querySelector?.("video") || article.querySelector("video"));
+                        const poster = videoEl?.getAttribute("poster") || hasVideo.querySelector?.('img[src*="pbs.twimg.com"]')?.getAttribute("src") || "";
+                        const cached = window.__TW_CACHE__?.getVideoMeta?.(liveId, poster)?.url || window.__TW_CACHE__?.getVideoUrl?.(liveId);
+                        const videoSrc = videoEl?.currentSrc || videoEl?.getAttribute("src");
                         const url = cached || (videoSrc && videoSrc.startsWith("https://") && !videoSrc.startsWith("blob:") ? videoSrc : null);
-                        if (url) window.TwitterBridge?.downloadMedia(url, `twitter_${tweetId}.mp4`);
+                        if (url) window.TwitterBridge?.downloadMedia(url, `twitter_${liveId}.mp4`);
                         else window.TwitterBridge?.showToast("Video stream not cached yet—tap play once first");
                     }));
                 }

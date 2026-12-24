@@ -300,6 +300,28 @@ class TwitterModConfigTest {
         assertEquals("Following", repo.config.value.homeFeedOrder.first())
     }
 
+    @Test
+    fun reEnablingStripSuggestedHomeFeedsPreservesAtLeastOneVisibleFeed() {
+        val repo = TwitterConfigRepository(InMemorySharedPreferences())
+        repo.updateDetectedHomeFeedsFromJson(
+            """[{"name":"For you","kind":"core"},{"name":"Following","kind":"core"},{"name":"NFL","kind":"suggested"}]"""
+        )
+        val forYou = DetectedHomeFeed("For you", HomeFeedKind.CORE)
+        val following = DetectedHomeFeed("Following", HomeFeedKind.CORE)
+        val nfl = DetectedHomeFeed("NFL", HomeFeedKind.SUGGESTED)
+
+        repo.setStripSuggestedHomeFeeds(false)
+        repo.toggleHomeFeedVisibility(forYou, visible = false)
+        repo.toggleHomeFeedVisibility(following, visible = false)
+        assertEquals("NFL", repo.config.value.defaultHomeFeed)
+        assertFalse("NFL" in repo.config.value.pinnedHomeFeeds)
+
+        repo.setStripSuggestedHomeFeeds(true)
+        assertTrue(repo.config.value.stripSuggestedHomeFeeds)
+        assertTrue(repo.config.value.isHomeFeedVisible(nfl))
+        assertTrue("NFL" in repo.config.value.pinnedHomeFeeds)
+    }
+
     private class InMemorySharedPreferences : SharedPreferences {
         private val data = LinkedHashMap<String, Any?>()
 

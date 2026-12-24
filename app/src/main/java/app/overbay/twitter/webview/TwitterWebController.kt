@@ -39,7 +39,7 @@ class TwitterWebController {
 
     fun reload() {
         val wv = webView ?: return
-        if (wv.url.isNullOrBlank()) {
+        if (!shouldReloadInPlace(wv.url)) {
             wv.loadUrl(lastKnownUrl)
         } else {
             wv.reload()
@@ -138,7 +138,11 @@ class TwitterWebController {
             }
         }
 
-    fun clearCacheAndReload() { webView?.clearCache(true); webView?.reload() }
+    fun clearCacheAndReload() {
+        val wv = webView ?: return
+        wv.clearCache(true)
+        if (!shouldReloadInPlace(wv.url)) wv.loadUrl(lastKnownUrl) else wv.reload()
+    }
 
     fun performLongPressHaptic() { webView?.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS) }
 
@@ -349,6 +353,8 @@ class TwitterWebController {
                 }
             }
         }
+
+        internal fun shouldReloadInPlace(currentUrl: String?): Boolean = isSafeInternalUrl(currentUrl)
 
         internal fun isSafeInternalUrl(url: String?): Boolean {
             if (url.isNullOrBlank()) return false

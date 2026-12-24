@@ -75,8 +75,24 @@ object MediaDownloader {
             pathSeg.endsWith(".webp") -> "webp"
             else -> "jpg"
         }
-        val cleaned = hint.trim().replace(UNSAFE_FILENAME_REGEX, "_")
-        val base = cleaned.ifBlank { "twitter_${System.currentTimeMillis()}.$fallbackExt" }
+        return sanitizeFilename(hint, fallbackExt)
+    }
+
+    internal fun sanitizeFilename(
+        hint: String,
+        fallbackExt: String,
+        timestampMs: Long = System.currentTimeMillis()
+    ): String {
+        val cleaned = hint.trim()
+            .replace(UNSAFE_FILENAME_REGEX, "_")
+            .replace(MULTI_DOT_REGEX, ".")
+            .trim('.')
+        val stem = cleaned.substringBeforeLast('.', cleaned)
+        val base = if (cleaned.isBlank() || stem.isBlank()) {
+            "twitter_$timestampMs.$fallbackExt"
+        } else {
+            cleaned
+        }
         return if (base.contains('.')) base else "$base.$fallbackExt"
     }
 
@@ -92,4 +108,5 @@ object MediaDownloader {
     }
 
     private val UNSAFE_FILENAME_REGEX = Regex("[^A-Za-z0-9._-]")
+    private val MULTI_DOT_REGEX = Regex("\\.{2,}")
 }

@@ -1,6 +1,7 @@
 package app.overbay.twitter
 
 import android.content.SharedPreferences
+import app.overbay.twitter.bridge.MediaDownloader
 import app.overbay.twitter.bridge.TwitterNativeBridge
 import app.overbay.twitter.model.SessionFilterStats
 import app.overbay.twitter.model.TwitterConfigRepository
@@ -248,6 +249,24 @@ class TwitterWebEngineTest {
         assertEquals("https://x.com/user/status/998877", controller.lastKnownUrl)
         assertEquals(locationJson, controller.consumePendingRestoreStateJson())
         assertNull(controller.consumePendingRestoreStateJson())
+
+        assertTrue(TwitterWebController.shouldReloadInPlace("https://x.com/home"))
+        assertFalse(TwitterWebController.shouldReloadInPlace("about:blank"))
+        assertFalse(TwitterWebController.shouldReloadInPlace(""))
+        assertFalse(TwitterWebController.shouldReloadInPlace(null))
+    }
+
+    @Test
+    fun mediaDownloaderSanitizesDotAndTraversalHintsSafely() {
+        assertEquals("twitter_42.mp4", MediaDownloader.sanitizeFilename(".", "mp4", timestampMs = 42L))
+        assertEquals("twitter_42.mp4", MediaDownloader.sanitizeFilename("..", "mp4", timestampMs = 42L))
+        assertEquals("twitter_42.jpg", MediaDownloader.sanitizeFilename("...", "jpg", timestampMs = 42L))
+        assertEquals("hidden.jpg", MediaDownloader.sanitizeFilename(".hidden", "jpg", timestampMs = 42L))
+        assertEquals("twitter_123.mp4", MediaDownloader.sanitizeFilename("twitter_123.mp4", "mp4", timestampMs = 42L))
+        val traversal = MediaDownloader.sanitizeFilename("../../evil.mp4", "mp4", timestampMs = 42L)
+        assertFalse(traversal.contains(".."))
+        assertFalse(traversal.contains("/"))
+        assertTrue(traversal.endsWith(".mp4"))
     }
 
     @Test
@@ -284,6 +303,8 @@ class TwitterWebEngineTest {
         assertTrue(interceptor.contains("createLazyJsonResponse"))
         assertTrue(interceptor.contains("cleanResponseHeaders"))
         assertTrue(interceptor.contains("normPoster"))
+        assertTrue(interceptor.contains("instructions.splice(i, 1)"))
+        assertFalse(interceptor.contains("delete inst.entry"))
         assertFalse(interceptor.contains("videoListCache"))
         assertFalse(interceptor.contains("__TW_STATS__"))
         val nonTimelineGqlPattern = Regex("""NON_TIMELINE_GQL_RE\s*=\s*/(.+)/i;""")
@@ -330,6 +351,7 @@ class TwitterWebEngineTest {
         assertTrue(video.contains("getCfg().disableVideoAutoplay"))
         assertTrue(video.contains("VIDEO_HOST_SEL"))
         assertTrue(video.contains("capture: true"))
+        assertTrue(video.contains("isTrustedVideoUrl"))
         assertTrue(interceptor.contains("getVideoMeta"))
 
         // Feature engine contracts
@@ -337,6 +359,7 @@ class TwitterWebEngineTest {
         assertTrue(features.contains("tw-mod-shot-btn"))
         assertTrue(features.contains("enableTweetScreenshot"))
         assertTrue(features.contains("resolveVideoTweetId"))
+        assertTrue(features.contains("getVideoMeta"))
         assertTrue(features.contains("tw-mod-img-dl-btn"))
         assertTrue(features.contains("PHOTO_PATH_RE"))
         assertTrue(features.contains("document.body.appendChild"))
@@ -364,6 +387,7 @@ class TwitterWebEngineTest {
         assertTrue(chrome.contains("syncNavInsets"))
         assertTrue(chrome.contains("syncTopInsets"))
         assertTrue(chrome.contains("ensureStatusBarGlass"))
+        assertTrue(chrome.contains("effectiveOverride"))
         assertTrue(chrome.contains("tw-status-bar-glass"))
         assertTrue(chrome.contains("data-tw-top-bar-offset"))
         assertTrue(chrome.contains("data-tw-top-bar-autohide"))
@@ -532,6 +556,8 @@ class TwitterWebEngineTest {
         val appScreen = resolveMainJavaFile("app/overbay/twitter/ui/TwitterAppScreen.kt").readText()
         assertTrue(appScreen.contains("applyTopInsetToWebView = isMediaOverlayActive && !isAnyFullscreenVideo"))
         assertTrue(appScreen.contains("if (isMediaOverlayActive) Color.Black else Color(webThemeColorInt)"))
+        assertTrue(appScreen.contains("fallbackToWeb = true"))
+        assertTrue(appScreen.contains("isActivityResumed"))
     }
 
     @Test
