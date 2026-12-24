@@ -66,8 +66,8 @@ android {
         applicationId = if (isBeta) "app.overbay.twitter.beta" else "app.overbay.twitter"
         minSdk = 26
         targetSdk = 35
-        versionCode = 9
-        versionName = if (isBeta) "1.2.3-beta" else "1.2.3"
+        versionCode = 10
+        versionName = if (isBeta) "1.2.4-beta" else "1.2.4"
     }
 
     sourceSets {
