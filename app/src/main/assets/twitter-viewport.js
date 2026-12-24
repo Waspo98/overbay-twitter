@@ -188,6 +188,15 @@
     const MEDIA_ACT_SEL = '[data-testid="reply"],[data-testid="retweet"],[data-testid="unretweet"],[data-testid="like"],[data-testid="unlike"],[data-testid="bookmark"],[data-testid="removeBookmark"]';
     const MEDIA_PATH_RE = /^\/(?:[^/]+\/status\/\d+\/(?:photo|video)(?:\/\d+)?|i\/immersive(?:[/_].*)?|(?!(?:hashtag|explore|search|settings|compose|notifications|messages|home|i|lists|communities)\/)[^/]+\/(?:photo|header_photo))\/?$/i;
     let lastMediaFullscreen = null;
+    let lastMediaVw = 0, lastMediaVh = 0;
+
+    function clearMediaModalMarks() {
+        for (const el of document.querySelectorAll('[data-tw-media-bottom-pad="true"]')) {
+            el.style.removeProperty("--tw-media-base-h");
+            el.style.removeProperty("--tw-media-orig-pad");
+            el.removeAttribute("data-tw-media-bottom-pad");
+        }
+    }
 
     function hasLargeMediaIn(container, vw, vh) {
         if (!container || container.querySelector?.('[data-testid="tweetTextarea_0"]')) return false;
@@ -222,7 +231,7 @@
         return out;
     }
 
-    function syncMediaModalChrome(topInset, inset, vw, vh) {
+    function syncMediaModalChrome(inset, vw, vh) {
         const root = document.documentElement;
         if (!root || vh <= 0) return;
         const threshold = vh - Math.max(inset, 0) - 44;
@@ -246,23 +255,16 @@
             window.TwitterBridge?.setMediaOverlayActive?.(isMediaFs);
         }
         if (!isMediaFs) {
-            if (wasMediaFs) {
-                for (const el of document.querySelectorAll('[data-tw-media-top-offset="true"]')) el.removeAttribute("data-tw-media-top-offset");
-                for (const el of document.querySelectorAll('[data-tw-media-bottom-pad="true"]')) el.removeAttribute("data-tw-media-bottom-pad");
-            }
+            if (wasMediaFs) clearMediaModalMarks();
+            lastMediaVw = 0;
+            lastMediaVh = 0;
             return;
         }
-
-        if (topInset > 0) {
-            for (const btn of document.querySelectorAll('[aria-label="Close"], [aria-label="Back"], [data-testid="app-bar-close"], [data-testid="app-bar-back"]')) {
-                if (btn.closest?.('[data-testid="TopNavBar"], [data-testid="Drawer"], article[data-testid="tweet"]')) continue;
-                if (btn.getAttribute("data-tw-media-top-offset") === "true") continue;
-                const r = btn.getBoundingClientRect();
-                if (r.height > 0 && r.height <= 64 && r.top >= -4 && r.top < topInset - 2) {
-                    btn.setAttribute("data-tw-media-top-offset", "true");
-                }
-            }
+        if (lastMediaVw > 0 && (lastMediaVw !== vw || lastMediaVh !== vh)) {
+            clearMediaModalMarks();
         }
+        lastMediaVw = vw;
+        lastMediaVh = vh;
         if (inset <= 0) return;
 
         const targets = bars.length > 0 ? bars : Array.from(document.querySelectorAll('[role="slider"]')).filter((s) => !s.closest?.('article[data-testid="tweet"]'));

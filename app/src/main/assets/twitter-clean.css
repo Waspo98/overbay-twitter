@@ -83,9 +83,11 @@ html[data-tw-hide-add-feed="true"] [data-tw-add-feed-btn="true"] {
     display: none !important;
 }
 
-/* Hide View Counts on tweets and collapse the empty flex wrapper slot */
+/* Hide View Counts on tweets & media lightboxes and collapse the empty flex wrapper slot */
 html[data-tw-hide-views="true"] article[data-testid="tweet"] [role="group"] > div:has(> a[href*="/analytics"]),
-html[data-tw-hide-views="true"] article[data-testid="tweet"] a[href*="/analytics"] {
+html[data-tw-hide-views="true"] article[data-testid="tweet"] a[href*="/analytics"],
+html[data-tw-hide-views="true"][data-tw-media-fullscreen="true"] [role="group"] > div:has(> a[href*="/analytics"]),
+html[data-tw-hide-views="true"][data-tw-media-fullscreen="true"] a[href*="/analytics"] {
     display: none !important;
 }
 
@@ -136,7 +138,7 @@ html[data-tw-badge-mode="HIDE_PAID_BLUE"] [data-testid="icon-verified"][data-tw-
 
 /* Injected Fullscreen Photo Lightbox Download Button */
 .tw-mod-img-dl-btn {
-    position: fixed; right: 16px; bottom: 76px; z-index: 9999;
+    position: fixed; right: 16px; bottom: 76px; z-index: 10050;
     display: inline-flex; align-items: center; justify-content: center;
     width: 44px; height: 44px; border-radius: 9999px;
     border: 1px solid rgba(255, 255, 255, 0.18); background-color: rgba(15, 20, 25, 0.78);
@@ -324,6 +326,7 @@ html[data-tw-top-inset="true"][data-tw-bottom-hidden="true"] [data-tw-top-bar-au
 
 /* Clean Tweet Screenshot Capture Mode (placed after chrome transitions so instant hide always wins) */
 html[data-tw-capturing="true"] #tw-status-bar-glass,
+html[data-tw-capturing="true"] .tw-mod-img-dl-btn,
 html[data-tw-capturing="true"] [data-tw-capture-hide="true"],
 html[data-tw-capturing="true"] [data-testid="BottomBar"],
 html[data-tw-capturing="true"] [data-testid="FloatingActionButtonBase"],
@@ -368,11 +371,6 @@ html[data-tw-top-inset="true"] [data-tw-top-overlay-pad="true"] {
     position: fixed !important;
     inset: 0 !important;
     pointer-events: none !important;
-}
-html[data-tw-top-inset="true"] [data-testid="swipeToDismiss"] [aria-label="Close"],
-html[data-tw-top-inset="true"] [data-testid="swipeToDismiss"] [data-testid="app-bar-close"],
-html[data-tw-top-inset="true"][data-tw-media-fullscreen="true"] [data-tw-media-top-offset="true"] {
-    margin-top: var(--tw-nav-inset-top, 0px) !important;
 }
 
 /* Edge-to-Edge Transparent System Navigation Bar Support */

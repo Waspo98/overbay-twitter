@@ -274,8 +274,9 @@
             }
         }
         activeClearGlassEls = syncListAttr(activeClearGlassEls, nextClearGlass, "data-tw-top-bar-clear-glass");
+        const isMediaFs = document.documentElement?.dataset?.twMediaFullscreen === "true";
         for (const ov of document.querySelectorAll('[data-testid="Drawer"], [role="dialog"]:not([data-testid="sheetDialog"])')) {
-            if (ov.matches?.('[data-testid="swipeToDismiss"]') || ov.querySelector?.('[data-testid="swipeToDismiss"]')) continue;
+            if (ov.matches?.('[data-testid="swipeToDismiss"]') || ov.querySelector?.('[data-testid="swipeToDismiss"]') || (isMediaFs && ov.getAttribute("role") === "dialog")) continue;
             const r = ov.getBoundingClientRect();
             if (r.top >= -4 && r.top <= 4 && vh > 0 && r.height >= vh * 0.72) applyTopOverlayPad(ov.querySelector('[data-testid="TopNavBar"]') || ov, topInset);
         }
@@ -365,8 +366,8 @@
         if (root.style.getPropertyValue("--tw-nav-inset-bottom") !== targetPx) root.style.setProperty("--tw-nav-inset-bottom", targetPx);
         if (root.dataset.twNavInset !== flag) root.dataset.twNavInset = flag;
         const vw = window.innerWidth || 0, vh = window.innerHeight || 0;
+        window.__TW_VIEWPORT__?.syncMediaModalChrome?.(inset, vw, vh);
         syncTopInsets(topInset, vw, vh);
-        window.__TW_VIEWPORT__?.syncMediaModalChrome?.(topInset, inset, vw, vh);
         if (inset <= 0) return;
         const bottomBar = document.querySelector('[data-testid="BottomBar"]');
         let bottomBarHeight = 0;

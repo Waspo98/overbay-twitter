@@ -14,7 +14,6 @@
     const HANDLE_FALLBACK_RE = /@([A-Za-z0-9_]{1,15})/;
     const NON_PROFILE_PATH_RE = /^\/(home|explore|search|notifications|messages|compose|settings|i)(?:\/|$)/i;
     const PROFILE_LINK_SELECTOR = '[data-testid="UserDescription"] a[href^="http"], [data-testid="UserProfileHeader_Items"] a[href^="http"], [data-testid="UserUrl"] a[href^="http"]';
-    const VIDEO_HOST_SEL = '[data-testid="videoComponent"], [data-testid="videoPlayer"], [data-testid="gifPlayer"], [data-testid="swipeToDismiss"], [role="dialog"]';
 
     let hasAppliedInitialDefault = false, userPickedTabOnSession = false, homeFirstSeenAt = 0;
     let lastDefaultHomeFeed = null, lastReportedFeedsSig = "";
@@ -253,18 +252,61 @@
         }
     }
 
+    const PHOTO_PATH_RE = /\/(?:photo(?:\/\d+)?|header_photo)\/?$/i;
+    const IMG_DL_BTN_ID = "tw-mod-img-dl-btn";
     const toOrigImageUrl = (src) => (!src || src.includes("name=orig"))
         ? src
         : (src.includes("name=") ? src.replace(/name=[^&]+/, "name=orig") : src + (src.includes("?") ? "&name=orig" : "?name=orig"));
 
-    function upgradeLightboxImages(cfg) {
-        const host = document.querySelector('[data-testid="swipeToDismiss"]')
-            || (location.pathname.includes("/photo/") ? document.querySelector('[role="dialog"]') : null);
-        if (!host) return;
-        const imgs = host.querySelectorAll('img[src*="pbs.twimg.com/media"]');
+    function findLightboxHost() {
+        const swipe = document.querySelector('[data-testid="swipeToDismiss"]');
+        const dlg = swipe?.closest?.('[role="dialog"]')
+            || (PHOTO_PATH_RE.test(location.pathname) ? document.querySelector('[role="dialog"]:not([data-testid="sheetDialog"])') : null);
+        const primary = dlg || swipe;
+        if (primary && primary.querySelector('img[src*="pbs.twimg.com/"]')) return primary;
+        const layers = document.getElementById("layers");
+        if (layers && (primary || PHOTO_PATH_RE.test(location.pathname) || document.documentElement?.dataset?.twMediaFullscreen === "true")) {
+            if (layers.querySelector('img[src*="pbs.twimg.com/media"]')) return layers;
+        }
+        return primary || null;
+    }
+
+    function findLightboxImages(host) {
+        const mediaImgs = Array.from(host.querySelectorAll('img[src*="pbs.twimg.com/media"]'));
+        if (mediaImgs.length > 0) return mediaImgs;
+        if (!PHOTO_PATH_RE.test(location.pathname) || location.pathname.includes("/status/")) return [];
+        return Array.from(host.querySelectorAll('img[src*="pbs.twimg.com/profile_images"], img[src*="pbs.twimg.com/profile_banners"]'))
+            .filter((img) => {
+                const r = img.getBoundingClientRect();
+                return r.width >= 120 || r.height >= 120 || img.naturalWidth >= 120 || !img.complete;
+            });
+    }
+
+    function upgradeLightboxImages(cfg, isOpen = true) {
+        const existingDl = document.getElementById(IMG_DL_BTN_ID);
+        if (!isOpen) {
+            if (existingDl) existingDl.remove();
+            return;
+        }
+        const host = findLightboxHost();
+        if (!host) {
+            if (existingDl) existingDl.remove();
+            return;
+        }
+        const imgs = findLightboxImages(host);
+        if (imgs.length === 0) {
+            if (existingDl) existingDl.remove();
+            for (const img of host.querySelectorAll("img")) {
+                if (!img.dataset.twLbLoadBound) {
+                    img.dataset.twLbLoadBound = "1";
+                    img.addEventListener("load", () => upgradeLightboxImages(getCfg(), true), { once: true });
+                }
+            }
+            return;
+        }
         if (cfg.forceOrigQualityImages) {
             for (const img of imgs) {
-                if (!img.dataset.twOrigUpgraded && !img.src.includes("name=orig")) {
+                if (img.src.includes("pbs.twimg.com/media") && !img.dataset.twOrigUpgraded && !img.src.includes("name=orig")) {
                     const fallbackSrc = img.src;
                     img.dataset.twOrigUpgraded = "1";
                     img.addEventListener("error", () => { if (img.src !== fallbackSrc) img.src = fallbackSrc; }, { once: true });
@@ -272,42 +314,34 @@
                 }
             }
         }
-        const existingDl = host.querySelector(".tw-mod-img-dl-btn");
-        if (cfg.enableVideoDownloader && imgs.length > 0 && !existingDl) {
-            host.appendChild(createIconBtn("tw-mod-img-dl-btn", "Save original image", () => {
-                let bestImg = imgs[0], bestScore = -1;
-                for (const c of host.querySelectorAll('img[src*="pbs.twimg.com/media"]')) {
+        if (cfg.enableVideoDownloader && !existingDl) {
+            const btn = createIconBtn("tw-mod-img-dl-btn", "Save original image", () => {
+                const liveHost = findLightboxHost();
+                const liveImgs = liveHost ? findLightboxImages(liveHost) : [];
+                if (liveImgs.length === 0) return;
+                let bestImg = liveImgs[0], bestScore = -1;
+                for (const c of liveImgs) {
                     const r = c.getBoundingClientRect();
                     const vis = Math.max(0, Math.min(r.right, window.innerWidth) - Math.max(r.left, 0));
                     if (vis > bestScore) { bestScore = vis; bestImg = c; }
                 }
-                const origUrl = toOrigImageUrl(bestImg?.src || "");
-                if (origUrl) {
-                    const mediaId = origUrl.match(/\/media\/([A-Za-z0-9_-]+)/)?.[1] || Date.now();
-                    window.TwitterBridge?.downloadMedia(origUrl, `twitter_img_${mediaId}`);
+                const src = bestImg?.src || "";
+                const downloadUrl = src.includes("pbs.twimg.com/media") ? toOrigImageUrl(src) : src;
+                if (downloadUrl) {
+                    const mediaId = downloadUrl.match(/\/(?:media|profile_images|profile_banners)\/([A-Za-z0-9_-]+)/)?.[1] || Date.now();
+                    window.TwitterBridge?.downloadMedia(downloadUrl, `twitter_img_${mediaId}`);
                 }
-            }));
+            });
+            btn.id = IMG_DL_BTN_ID;
+            document.body.appendChild(btn);
         } else if (!cfg.enableVideoDownloader && existingDl) {
             existingDl.remove();
         }
     }
 
-    function enforceVideoAutoplayPause(cfg, roots, fullScan) {
-        if (!cfg.disableVideoAutoplay) return;
-        for (const v of queryWithinRoots(roots, fullScan, "video")) {
-            if (!v.dataset.twAutoplayGuarded) {
-                v.dataset.twAutoplayGuarded = "true";
-                v.autoplay = false;
-                const player = v.closest(VIDEO_HOST_SEL) || v;
-                player.addEventListener("pointerdown", () => { v.dataset.twUserPlayed = "true"; }, { passive: true, capture: true });
-                v.addEventListener("play", () => { if (getCfg().disableVideoAutoplay && !v.dataset.twUserPlayed) v.pause(); });
-            }
-            if (!v.dataset.twUserPlayed && !v.paused) v.pause();
-        }
-    }
-
     window.__TW_FEATURES__ = {
         queryWithinRoots,
+        resolveVideoTweetId,
         onConfigChanged(cfg) {
             const nextDefault = String(cfg?.defaultHomeFeed || "For you").trim().toLowerCase();
             if (lastDefaultHomeFeed !== null && nextDefault !== lastDefaultHomeFeed) {
@@ -319,7 +353,6 @@
         },
         handleHomeTabs,
         enhanceTweetsAndProfiles,
-        upgradeLightboxImages,
-        enforceVideoAutoplayPause
+        upgradeLightboxImages
     };
 })();

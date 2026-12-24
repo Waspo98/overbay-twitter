@@ -40,6 +40,7 @@ class TwitterModConfigTest {
         assertTrue(defaults.disableAutoRefreshOnResume)
         assertTrue(defaults.hideViewCounts)
         assertTrue(defaults.cleanBottomNav)
+        assertTrue(defaults.nativeVideoPlayer)
         assertTrue(defaults.enableVideoDownloader)
         assertTrue(defaults.enableTweetScreenshot)
         assertEquals(TweetScreenshotStyle.CLEAN_CARD, defaults.tweetScreenshotStyle)
@@ -68,6 +69,7 @@ class TwitterModConfigTest {
             hideQuoteTweets = true,
             hideBookmarkCounts = true,
             verifiedBadgeMode = VerifiedBadgeMode.HIDE_PAID_BLUE,
+            nativeVideoPlayer = false,
             enableTweetScreenshot = false,
             tweetScreenshotStyle = TweetScreenshotStyle.FRAMED,
             tweetScreenshotIncludeMetrics = true,
@@ -90,6 +92,7 @@ class TwitterModConfigTest {
                 autoDarkVariant = TwitterDarkVariant.DIM,
                 removeGrok = false,
                 hideViewCounts = false,
+                nativeVideoPlayer = false,
                 enableTweetScreenshot = false,
                 tweetScreenshotStyle = TweetScreenshotStyle.TIGHT,
                 tweetScreenshotIncludeMetrics = true,

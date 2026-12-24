@@ -181,13 +181,12 @@ internal class TwitterWebViewClient(
  * [WebChromeClient] supporting single/multiple media uploads and immersive fullscreen video playback.
  */
 internal class TwitterWebChromeClient(
-    private val controller: TwitterWebController,
+    private val customViewHost: FullscreenCustomViewHost,
     private val onLaunchFileChooser: (
         callback: ValueCallback<Array<Uri>>?,
         mimeTypes: Array<String>,
         allowMultiple: Boolean
-    ) -> Unit,
-    private val onCustomViewChange: (View?) -> Unit
+    ) -> Unit
 ) : WebChromeClient() {
 
     override fun onShowFileChooser(
@@ -207,12 +206,10 @@ internal class TwitterWebChromeClient(
 
     override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
         if (view == null) return
-        controller.customViewCallback = callback
-        onCustomViewChange(view)
+        customViewHost.show(view, callback)
     }
 
     override fun onHideCustomView() {
-        controller.customViewCallback = null
-        onCustomViewChange(null)
+        customViewHost.onHideFromChrome()
     }
 }

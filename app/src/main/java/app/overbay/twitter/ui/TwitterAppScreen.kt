@@ -1,6 +1,5 @@
 package app.overbay.twitter.ui
 
-import android.view.View
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -16,7 +15,6 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -45,6 +43,8 @@ import app.overbay.twitter.ui.settings.TwitterModSettingsSheet
 import app.overbay.twitter.ui.theme.TwitterSurfaceTheme
 import app.overbay.twitter.ui.theme.TwitterTheme
 import app.overbay.twitter.ui.theme.resolveInitialColorInt
+import app.overbay.twitter.video.NativeVideoPlayerOverlay
+import app.overbay.twitter.video.NativeVideoRequest
 import app.overbay.twitter.webview.FoldableLayoutPolicy
 import app.overbay.twitter.webview.TwitterWebController
 import app.overbay.twitter.webview.TwitterWebView
@@ -79,25 +79,11 @@ fun TwitterAppScreen(
 
     var committedLayoutState by remember {
         mutableStateOf(
-            FoldableLayoutPolicy.resolve(
-                screenWidthDp = configuration.screenWidthDp,
-                smallestScreenWidthDp = configuration.smallestScreenWidthDp,
-                densityDpi = configuration.densityDpi
-            )
+            FoldableLayoutPolicy.resolve(configuration.screenWidthDp, configuration.smallestScreenWidthDp, configuration.densityDpi)
         )
     }
-    val currentLayoutState = remember(
-        configuration.screenWidthDp,
-        configuration.smallestScreenWidthDp,
-        configuration.densityDpi,
-        committedLayoutState
-    ) {
-        FoldableLayoutPolicy.resolve(
-            screenWidthDp = configuration.screenWidthDp,
-            smallestScreenWidthDp = configuration.smallestScreenWidthDp,
-            densityDpi = configuration.densityDpi,
-            fallback = committedLayoutState
-        )
+    val currentLayoutState = remember(configuration.screenWidthDp, configuration.smallestScreenWidthDp, configuration.densityDpi, committedLayoutState) {
+        FoldableLayoutPolicy.resolve(configuration.screenWidthDp, configuration.smallestScreenWidthDp, configuration.densityDpi, fallback = committedLayoutState)
     }
 
     var webThemeColorInt by remember {
@@ -115,7 +101,8 @@ fun TwitterAppScreen(
     var showSettingsSheet by remember { mutableStateOf(false) }
     var longPressedLinkUrl by remember { mutableStateOf<String?>(null) }
     var canGoBack by remember { mutableStateOf(false) }
-    var customVideoView by remember { mutableStateOf<View?>(null) }
+    var isWebFullscreenVideo by remember { mutableStateOf(false) }
+    var activeNativeVideo by remember { mutableStateOf<NativeVideoRequest?>(null) }
     var isMediaOverlayActive by remember { mutableStateOf(false) }
     var appliedGraphQlConfig by remember { mutableStateOf(config) }
     val sessionStatsFlow = remember { MutableStateFlow(SessionFilterStats()) }
@@ -130,7 +117,10 @@ fun TwitterAppScreen(
 
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-    val edgeToEdge = rememberWebViewEdgeToEdgeState(isFullscreenVideo = customVideoView != null)
+    val isAnyFullscreenVideo = isWebFullscreenVideo || activeNativeVideo != null
+    val edgeToEdge = rememberWebViewEdgeToEdgeState(
+        applyTopInsetToWebView = isMediaOverlayActive && !isAnyFullscreenVideo
+    )
     val initialUrl = remember(webViewEpoch) {
         if (webViewEpoch == 0) deepLinkUrl ?: TwitterWebController.DEFAULT_HOME_URL
         else controller.lastKnownUrl
@@ -142,16 +132,11 @@ fun TwitterAppScreen(
         activity = activity,
         view = view,
         surfaceTheme = surfaceTheme,
-        isFullscreenVideo = customVideoView != null,
+        isFullscreenVideo = isAnyFullscreenVideo,
         isDarkMediaOverlay = isMediaOverlayActive,
         systemBarSyncToken = systemBarSyncToken,
         onLightSystemBarsChange = onLightSystemBarsChange
     )
-
-    DisposableEffect(controller) {
-        controller.onForceClearCustomView = { customVideoView = null }
-        onDispose { controller.onForceClearCustomView = null }
-    }
 
     // Safety cap so splash never hangs on slow/offline networks before onPageCommitVisible fires.
     LaunchedEffect(Unit) {
@@ -186,16 +171,13 @@ fun TwitterAppScreen(
 
     fun recreateWebView(clearCustomView: Boolean) {
         controller.captureCurrentUrlIfInternal()
-        if (clearCustomView) {
-            controller.hideCustomView()
-        } else {
-            controller.customViewCallback = null
-        }
+        if (clearCustomView) controller.hideCustomView() else controller.detachCustomView()
         committedLayoutState = currentLayoutState
         preferDesktopUserAgent = currentLayoutState.isExpanded
         reflowTouchedWebView = false
         isWebViewAttached = false
-        customVideoView = null
+        isWebFullscreenVideo = false
+        activeNativeVideo = null
         isMediaOverlayActive = false
         canGoBack = false
         mainFrameError = null
@@ -270,9 +252,9 @@ fun TwitterAppScreen(
         }
     }
 
-    BackHandler(enabled = customVideoView != null || canGoBack || showSettingsSheet) {
+    BackHandler(enabled = isWebFullscreenVideo || canGoBack || showSettingsSheet) {
         when {
-            customVideoView != null -> controller.hideCustomView()
+            isWebFullscreenVideo -> controller.hideCustomView()
             showSettingsSheet -> dismissSettingsSheet()
             canGoBack -> controller.goBack()
         }
@@ -282,7 +264,7 @@ fun TwitterAppScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(webThemeColorInt))
+                .background(if (isMediaOverlayActive) Color.Black else Color(webThemeColorInt))
         ) {
             key(webViewEpoch) {
                 TwitterWebView(
@@ -319,12 +301,15 @@ fun TwitterAppScreen(
                         }
                     },
                     onCanGoBackChange = { canGoBack = it },
-                    onCustomViewChange = { v -> customVideoView = v },
+                    onFullscreenVideoChange = { active -> isWebFullscreenVideo = active },
                     onFirstLoadComplete = onFirstLoadComplete,
                     onMainFrameError = { err -> mainFrameError = err },
                     onRendererCrash = { recreateWebView(clearCustomView = false) },
                     onPullRefresh = { appliedGraphQlConfig = repository.config.value },
                     onMediaOverlayChange = { active -> isMediaOverlayActive = active },
+                    onOpenNativeVideo = { rawJson ->
+                        NativeVideoRequest.parseJson(rawJson)?.let { activeNativeVideo = it }
+                    },
                     onWebViewAttached = { isWebViewAttached = true },
                     modifier = Modifier
                         .fillMaxSize()
@@ -333,17 +318,22 @@ fun TwitterAppScreen(
             }
 
             mainFrameError?.let { errorMessage ->
-                OfflineErrorOverlay(
-                    message = errorMessage,
-                    onRetry = { triggerReload() },
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .safeDrawingPadding()
-                )
+                OfflineErrorOverlay(errorMessage, onRetry = { triggerReload() }, modifier = Modifier.fillMaxSize().safeDrawingPadding())
             }
 
-            customVideoView?.let { activeVideoView ->
-                FullscreenVideoOverlay(activeVideoView = activeVideoView)
+            activeNativeVideo?.let { videoReq ->
+                NativeVideoPlayerOverlay(
+                    request = videoReq,
+                    enableDownloader = config.enableVideoDownloader,
+                    onDismiss = { finalPos ->
+                        activeNativeVideo = null
+                        controller.notifyNativeVideoClosed(videoReq.tweetId, finalPos, fallbackToWeb = false)
+                    },
+                    onPlaybackFailed = { finalPos ->
+                        activeNativeVideo = null
+                        controller.notifyNativeVideoClosed(videoReq.tweetId, finalPos, fallbackToWeb = true)
+                    }
+                )
             }
 
             SnackbarHost(

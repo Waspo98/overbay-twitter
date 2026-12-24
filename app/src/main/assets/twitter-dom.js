@@ -362,10 +362,10 @@
         }
         if (window.__TW_FEATURES__.handleHomeTabs(cfg, checkTabs)) tabsDirty = false;
         window.__TW_FEATURES__.enhanceTweetsAndProfiles(cfg, roots, fullScan);
-        if ((checkDialog || effectiveCheckNavInsets) && syncPullRefreshState()) {
-            window.__TW_FEATURES__.upgradeLightboxImages(cfg);
+        if (checkDialog || effectiveCheckNavInsets) {
+            window.__TW_FEATURES__.upgradeLightboxImages(cfg, syncPullRefreshState());
         }
-        window.__TW_FEATURES__.enforceVideoAutoplayPause(cfg, roots, fullScan);
+        window.__TW_VIDEO__?.onDomPass?.(cfg, roots, fullScan);
         window.__TW_VIEWPORT__?.tryApplyPendingScrollRestore?.();
         lastKnownPath = location.pathname;
     }

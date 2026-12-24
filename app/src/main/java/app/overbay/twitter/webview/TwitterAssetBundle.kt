@@ -14,6 +14,7 @@ class TwitterAssetBundle internal constructor(
     interceptorJs: String,
     themeJs: String,
     screenshotJs: String = "",
+    videoJs: String = "",
     featuresJs: String,
     chromeJs: String,
     drawerJs: String,
@@ -23,8 +24,8 @@ class TwitterAssetBundle internal constructor(
 ) {
     val coreEngineScript: String = buildString(
         BRIDGE_SHIM_JS.length + quotedCss.length + interceptorJs.length + themeJs.length +
-            screenshotJs.length + featuresJs.length + chromeJs.length + drawerJs.length +
-            viewportJs.length + domJs.length + 180
+            screenshotJs.length + videoJs.length + featuresJs.length + chromeJs.length + drawerJs.length +
+            viewportJs.length + domJs.length + 200
     ) {
         append("window.__TWITTER_CLEAN_CSS__ = ")
         append(quotedCss)
@@ -36,6 +37,8 @@ class TwitterAssetBundle internal constructor(
         append(themeJs)
         append("\n;\n")
         append(screenshotJs)
+        append("\n;\n")
+        append(videoJs)
         append("\n;\n")
         append(featuresJs)
         append("\n;\n")
@@ -115,6 +118,7 @@ class TwitterAssetBundle internal constructor(
             val interceptorJs = readAsset(context, "twitter-interceptor.js")
             val themeJs = readAsset(context, "twitter-theme.js")
             val screenshotJs = readAsset(context, "twitter-screenshot.js")
+            val videoJs = readAsset(context, "twitter-video.js")
             val featuresJs = readAsset(context, "twitter-features.js")
             val chromeJs = readAsset(context, "twitter-chrome.js")
             val drawerJs = readAsset(context, "twitter-drawer.js")
@@ -125,6 +129,7 @@ class TwitterAssetBundle internal constructor(
                 interceptorJs = interceptorJs,
                 themeJs = themeJs,
                 screenshotJs = screenshotJs,
+                videoJs = videoJs,
                 featuresJs = featuresJs,
                 chromeJs = chromeJs,
                 drawerJs = drawerJs,
@@ -159,7 +164,8 @@ class TwitterAssetBundle internal constructor(
                     setThemeMode: (mode) => post({ type: "setThemeMode", mode: String(mode || "") }),
                     setAutoDarkVariant: (variant) => post({ type: "setAutoDarkVariant", variant: String(variant || "") }),
                     reportStatsDelta: (ads, clutter) => post({ type: "reportStatsDelta", ads: Number(ads) || 0, clutter: Number(clutter) || 0 }),
-                    requestTweetScreenshot: () => post({ type: "requestTweetScreenshot" })
+                    requestTweetScreenshot: () => post({ type: "requestTweetScreenshot" }),
+                    openNativeVideo: (payloadJson) => post({ type: "openNativeVideo", payloadJson: String(payloadJson || "") })
                 };
             })();
         """.trimIndent()
