@@ -3,7 +3,6 @@ package app.overbay.twitter.webview
 import android.annotation.SuppressLint
 import android.content.pm.ApplicationInfo
 import android.net.Uri
-import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.ValueCallback
@@ -60,7 +59,7 @@ fun TwitterWebView(
     onOpenSettings: () -> Unit,
     onShowLinkActions: (String) -> Unit,
     onCanGoBackChange: (Boolean) -> Unit,
-    onCustomViewChange: (View?) -> Unit,
+    onFullscreenVideoChange: (Boolean) -> Unit,
     onFirstLoadComplete: () -> Unit,
     modifier: Modifier = Modifier,
     onReportHomeFeeds: (String) -> Unit = {},
@@ -71,6 +70,8 @@ fun TwitterWebView(
     onMainFrameError: (String?) -> Unit = {},
     onRendererCrash: () -> Unit = {},
     onPullRefresh: () -> Unit = {},
+    onMediaOverlayChange: (Boolean) -> Unit = {},
+    onOpenNativeVideo: (String) -> Unit = {},
     onWebViewAttached: () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -87,7 +88,7 @@ fun TwitterWebView(
     val latestOnOpenSettings by rememberUpdatedState(onOpenSettings)
     val latestOnShowLinkActions by rememberUpdatedState(onShowLinkActions)
     val latestOnCanGoBack by rememberUpdatedState(onCanGoBackChange)
-    val latestOnCustomView by rememberUpdatedState(onCustomViewChange)
+    val latestOnFullscreenVideo by rememberUpdatedState(onFullscreenVideoChange)
     val latestOnFirstLoad by rememberUpdatedState(onFirstLoadComplete)
     val latestOnReportHomeFeeds by rememberUpdatedState(onReportHomeFeeds)
     val latestOnThemeColorChange by rememberUpdatedState(onThemeColorChange)
@@ -97,6 +98,8 @@ fun TwitterWebView(
     val latestOnMainFrameError by rememberUpdatedState(onMainFrameError)
     val latestOnRendererCrash by rememberUpdatedState(onRendererCrash)
     val latestOnPullRefresh by rememberUpdatedState(onPullRefresh)
+    val latestOnMediaOverlayChange by rememberUpdatedState(onMediaOverlayChange)
+    val latestOnOpenNativeVideo by rememberUpdatedState(onOpenNativeVideo)
     val latestOnWebViewAttached by rememberUpdatedState(onWebViewAttached)
 
     var pendingFileCallback by remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
@@ -120,6 +123,7 @@ fun TwitterWebView(
     val fallbackRestoreJsonRef = remember { AtomicReference<String?>(null) }
     val ownedWebViewRef = remember { AtomicReference<WebView?>(null) }
     val ownedSwipeRefreshRef = remember { AtomicReference<SwipeRefreshLayout?>(null) }
+    val customViewHostRef = remember { AtomicReference<FullscreenCustomViewHost?>(null) }
     val lastSeededStateRef = remember { AtomicReference<Pair<String, Boolean>?>(null) }
     val lastNavInsetsRef = remember { AtomicReference(navInsetTopDp to navInsetBottomDp) }
     val lastTopInsetPxRef = remember { AtomicInteger(-1) }
@@ -144,18 +148,7 @@ fun TwitterWebView(
         navInsetBottomRef.set(navInsetBottomDp)
     }
 
-    LaunchedEffect(webViewAttached) {
-        if (webViewAttached) {
-            latestOnWebViewAttached()
-        }
-    }
-
-    LaunchedEffect(webViewAttached, config.disableVideoAutoplay) {
-        val wv = ownedWebViewRef.get() ?: return@LaunchedEffect
-        if (wv.settings.mediaPlaybackRequiresUserGesture != config.disableVideoAutoplay) {
-            wv.settings.mediaPlaybackRequiresUserGesture = config.disableVideoAutoplay
-        }
-    }
+    LaunchedEffect(webViewAttached) { if (webViewAttached) latestOnWebViewAttached() }
 
     LaunchedEffect(webViewAttached, configJson, isSystemDark) {
         val wv = ownedWebViewRef.get() ?: return@LaunchedEffect
@@ -213,6 +206,9 @@ fun TwitterWebView(
             fallbackRestoreJsonRef.set(null)
             val wv = ownedWebViewRef.getAndSet(null)
             val sr = ownedSwipeRefreshRef.getAndSet(null)
+            val cvHost = customViewHostRef.getAndSet(null)
+            cvHost?.detach()
+            if (controller.customViewHost === cvHost) controller.customViewHost = null
             if (wv != null && WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
                 runCatching { WebViewCompat.removeWebMessageListener(wv, TwitterAssetBundle.NATIVE_PORT_NAME) }
             }
@@ -228,10 +224,7 @@ fun TwitterWebView(
             WebView.setWebContentsDebuggingEnabled(isDebuggable)
 
             val webView = WebView(ctx).apply {
-                layoutParams = ViewGroup.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT
-                )
+                layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                 setBackgroundColor(initialThemeColorInt)
                 setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
 
@@ -246,21 +239,18 @@ fun TwitterWebView(
                     allowFileAccess = false
                     allowContentAccess = false
                     setGeolocationEnabled(false)
-                    mediaPlaybackRequiresUserGesture = configRef.get().disableVideoAutoplay
+                    // Keep WebView gesture gate open so async fullscreen video transitions never stall;
+                    // inline feed autoplay blocking is enforced by twitter-video.js.
+                    mediaPlaybackRequiresUserGesture = false
                     mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                     if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
                         WebSettingsCompat.setAlgorithmicDarkeningAllowed(this, false)
                     }
-                    userAgentString = TwitterRequestBlocker.buildEffectiveUserAgent(
-                        userAgentString,
-                        preferDesktopUserAgent
-                    )
+                    userAgentString = TwitterRequestBlocker.buildEffectiveUserAgent(userAgentString, preferDesktopUserAgent)
                     if (WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) {
                         runCatching {
-                            val currentMeta = WebSettingsCompat.getUserAgentMetadata(this)
-                            val updatedMeta = UserAgentMetadata.Builder(currentMeta)
-                                .setMobile(!preferDesktopUserAgent)
-                                .build()
+                            val updatedMeta = UserAgentMetadata.Builder(WebSettingsCompat.getUserAgentMetadata(this))
+                                .setMobile(!preferDesktopUserAgent).build()
                             WebSettingsCompat.setUserAgentMetadata(this, updatedMeta)
                         }
                     }
@@ -283,6 +273,7 @@ fun TwitterWebView(
                         latestOnShowLinkActions(url)
                     },
                     onPullToRefreshModalChange = { open -> controller.updatePullToRefresh(modalOpen = open) },
+                    onMediaOverlayChange = { active -> latestOnMediaOverlayChange(active) },
                     onReportHomeFeeds = { json -> latestOnReportHomeFeeds(json) },
                     onThemeColorChange = { colorInt ->
                         themeColorRef.set(colorInt)
@@ -292,7 +283,8 @@ fun TwitterWebView(
                     onSetThemeMode = { rawMode -> latestOnSetThemeMode(rawMode) },
                     onSetAutoDarkVariant = { rawVariant -> latestOnSetAutoDarkVariant(rawVariant) },
                     onStatsDelta = { ads, clutter -> latestOnStatsDelta(ads, clutter) },
-                    onRequestTweetScreenshot = { controller.onRequestTweetScreenshot?.invoke() }
+                    onRequestTweetScreenshot = { controller.onRequestTweetScreenshot?.invoke() },
+                    onOpenNativeVideo = { payload -> latestOnOpenNativeVideo(payload) }
                 )
 
                 if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
@@ -350,25 +342,21 @@ fun TwitterWebView(
                     onCanGoBackChange = { latestOnCanGoBack(it) },
                     onFirstLoadComplete = { latestOnFirstLoad() },
                     onMainFrameError = { latestOnMainFrameError(it) },
+                    onMediaOverlayReset = { latestOnMediaOverlayChange(false) },
                     onRendererCrash = { latestOnRendererCrash() }
                 )
 
-                webChromeClient = TwitterWebChromeClient(
-                    controller = controller,
-                    onLaunchFileChooser = { callback, mimeTypes, allowMultiple ->
-                        pendingFileCallback?.onReceiveValue(null)
-                        pendingFileCallback = callback
-                        val launched = runCatching {
-                            if (allowMultiple) multiFileLauncher.launch(mimeTypes)
-                            else singleFileLauncher.launch(mimeTypes)
-                        }
-                        if (launched.isFailure) {
-                            pendingFileCallback?.onReceiveValue(null)
-                            pendingFileCallback = null
-                        }
-                    },
-                    onCustomViewChange = { latestOnCustomView(it) }
-                )
+                val customViewHost = FullscreenCustomViewHost(ctx) { latestOnFullscreenVideo(it) }
+                customViewHostRef.set(customViewHost)
+                controller.customViewHost = customViewHost
+                webChromeClient = TwitterWebChromeClient(customViewHost) { callback, mimeTypes, allowMultiple ->
+                    pendingFileCallback?.onReceiveValue(null)
+                    pendingFileCallback = callback
+                    val launched = runCatching {
+                        if (allowMultiple) multiFileLauncher.launch(mimeTypes) else singleFileLauncher.launch(mimeTypes)
+                    }
+                    if (launched.isFailure) { pendingFileCallback?.onReceiveValue(null); pendingFileCallback = null }
+                }
             }
 
             val swipeRefresh = TwitterSwipeRefreshLayout(ctx).apply {

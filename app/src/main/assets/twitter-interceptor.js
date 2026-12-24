@@ -3,7 +3,7 @@
     window.__TW_INTERCEPTOR_INSTALLED__ = true;
 
     const MAX_VIDEOS = 600, MAX_LINKS = 1200, MAX_USERS = 1200, MAX_FOCAL = 100;
-    const videoCache = new Map(), linkCache = new Map();
+    const videoCache = new Map(), videoMetaCache = new Map(), linkCache = new Map();
     const userCache = new Map(), feedKindCache = new Map(), focalCache = new Map();
 
     const TRACKING_PARAMS = ["utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content", "utm_id", "fbclid", "gclid", "dclid", "msclkid", "mc_cid", "mc_eid", "igshid", "igsh", "_hsenc", "_hsmi", "vero_id", "mkt_tok"];
@@ -13,15 +13,16 @@
     const NON_TIMELINE_GQL_RE = /\/i\/api\/graphql\/[^/?]+\/(Favorite|Unfavorite|CreateBookmark|DeleteBookmark|CreateRetweet|DeleteRetweet|CreateTweet|DeleteTweet|Follow(?!(?:ers|ing))|Unfollow|Mute(?!d)|Unmute|Block(?!ed)|Unblock|PinTweet|UnpinTweet|MarkRead|UpdateProfile|DataSaver|BadgeCount|PutClientEducationFlag|SubscribeTo|UnsubscribeFrom|ClientEvent|AccountBalance|ViewerSettings|Grok|AudioSpace|Subscriptions|Premium|Typeahead|Hashflags)/i;
     const SKIP_API2_RE = /\/i\/api\/2\/(badge_count|live_pipeline|notifications\/view|dm\/|client_event|onboarding|keyregistry|fleets|hashflags|grok\/)/i;
 
+    const normPoster = (u) => (typeof u === "string" && u) ? u.split("?")[0].replace(/\.(?:jpg|jpeg|png|webp)$/i, "") : "";
     function lruSet(map, key, value, max) {
         if (!key || value === undefined || value === null) return;
         if (map.has(key)) map.delete(key);
         map.set(key, value);
         if (map.size > max) { const oldest = map.keys().next().value; if (oldest !== undefined) map.delete(oldest); }
     }
-
     window.__TW_CACHE__ = {
         getVideoUrl: (tweetId) => videoCache.get(String(tweetId)) || null,
+        getVideoMeta: (tweetId, poster) => { const pk = normPoster(poster); return (pk && videoMetaCache.get("p:" + pk)) || videoMetaCache.get(String(tweetId)) || null; },
         getExpandedUrl: (tcoUrl) => linkCache.get(String(tcoUrl)) || null,
         getFeedKind: (name) => feedKindCache.get(String(name || "").trim().toLowerCase()) || null,
         isPaidBlueOnly: (handle) => {
@@ -96,34 +97,30 @@
         }
     }
 
-    function bestMp4FromVariants(variants) {
-        if (!Array.isArray(variants) || variants.length === 0) return null;
-        let bestUrl = null, bestBitrate = -1;
+    function extractVideoStreams(variants) {
+        if (!Array.isArray(variants) || !variants.length) return null;
+        let url = null, best = -1, hlsUrl = null;
         for (const v of variants) {
-            if (v && v.content_type === "video/mp4" && v.url) {
-                const rate = typeof v.bitrate === "number" ? v.bitrate : 0;
-                if (rate > bestBitrate) { bestBitrate = rate; bestUrl = v.url; }
-            }
+            if (!v?.url) continue;
+            if (v.content_type === "video/mp4") { const r = typeof v.bitrate === "number" ? v.bitrate : 0; if (r > best) { best = r; url = v.url; } }
+            else if (!hlsUrl && v.content_type === "application/x-mpegURL") hlsUrl = v.url;
         }
-        return bestUrl;
+        return (url || hlsUrl) ? { url, hlsUrl } : null;
     }
 
-    function extractCardVideoUrl(tweet) {
-        const bindings = tweet.card?.legacy?.binding_values;
-        if (!Array.isArray(bindings)) return null;
-        for (const b of bindings) {
+    function extractCardVideoMeta(tweet, handle) {
+        for (const b of (tweet.card?.legacy?.binding_values || [])) {
             const raw = b?.value?.string_value;
-            if (b?.key === "unified_card" && typeof raw === "string" && raw.includes("video_info")) {
-                try {
-                    const entities = JSON.parse(raw)?.media_entities;
-                    if (entities && typeof entities === "object") {
-                        for (const k of Object.keys(entities)) {
-                            const url = bestMp4FromVariants(entities[k]?.video_info?.variants);
-                            if (url) return url;
-                        }
+            if (b?.key !== "unified_card" || typeof raw !== "string" || !raw.includes("video_info")) continue;
+            try {
+                const entities = JSON.parse(raw)?.media_entities;
+                if (entities && typeof entities === "object") {
+                    for (const k of Object.keys(entities)) {
+                        const s = extractVideoStreams(entities[k]?.video_info?.variants);
+                        if (s) return { ...s, isGif: entities[k]?.type === "animated_gif", poster: entities[k]?.media_url_https || null, handle };
                     }
-                } catch (_) {}
-            }
+                }
+            } catch (_) {}
         }
         return null;
     }
@@ -132,25 +129,29 @@
         const tweet = unwrapTweet(raw);
         if (!tweet) return null;
         const tweetId = tweet.rest_id || tweet.legacy?.id_str, user = extractUser(tweet);
+        const handle = user?.legacy?.screen_name || user?.core?.screen_name || "";
         if (user) indexUserNode(user);
         for (const u of getTweetUrls(tweet)) if (u?.url && u?.expanded_url) lruSet(linkCache, u.url, cleanUrl(u.expanded_url), MAX_LINKS);
 
-        let resolvedVideo = tweetId ? (videoCache.get(String(tweetId)) || null) : null;
-        const media = tweet.legacy?.extended_entities?.media || tweet.legacy?.entities?.media;
-        if (Array.isArray(media)) {
-            for (const m of media) {
-                if (m?.url && m?.expanded_url) lruSet(linkCache, m.url, cleanUrl(m.expanded_url), MAX_LINKS);
-                if (!resolvedVideo) resolvedVideo = bestMp4FromVariants(m?.video_info?.variants);
+        let resolvedMeta = tweetId ? (videoMetaCache.get(String(tweetId)) || null) : null;
+        for (const m of (tweet.legacy?.extended_entities?.media || tweet.legacy?.entities?.media || [])) {
+            if (m?.url && m?.expanded_url) lruSet(linkCache, m.url, cleanUrl(m.expanded_url), MAX_LINKS);
+            const s = extractVideoStreams(m?.video_info?.variants);
+            if (s) {
+                const meta = { ...s, isGif: m?.type === "animated_gif", poster: m?.media_url_https || null, handle };
+                if (meta.poster) lruSet(videoMetaCache, "p:" + normPoster(meta.poster), meta, MAX_VIDEOS);
+                if (!resolvedMeta) resolvedMeta = meta;
             }
         }
-        if (!resolvedVideo) resolvedVideo = extractCardVideoUrl(tweet);
-        const rtVideo = tweet.legacy?.retweeted_status_result?.result ? indexTweetTree(tweet.legacy.retweeted_status_result.result) : null;
-        const qtVideo = tweet.quoted_status_result?.result ? indexTweetTree(tweet.quoted_status_result.result) : null;
-        const finalVideo = resolvedVideo || rtVideo || qtVideo;
-        if (tweetId && finalVideo && !videoCache.has(String(tweetId))) {
-            lruSet(videoCache, String(tweetId), finalVideo, MAX_VIDEOS);
+        if (!resolvedMeta) { resolvedMeta = extractCardVideoMeta(tweet, handle); const cp = normPoster(resolvedMeta?.poster); if (cp) lruSet(videoMetaCache, "p:" + cp, resolvedMeta, MAX_VIDEOS); }
+        const rtMeta = tweet.legacy?.retweeted_status_result?.result ? indexTweetTree(tweet.legacy.retweeted_status_result.result) : null;
+        const qtMeta = tweet.quoted_status_result?.result ? indexTweetTree(tweet.quoted_status_result.result) : null;
+        const finalMeta = resolvedMeta || rtMeta || qtMeta;
+        if (tweetId && finalMeta) {
+            if (!videoMetaCache.has(String(tweetId))) lruSet(videoMetaCache, String(tweetId), finalMeta, MAX_VIDEOS);
+            if (finalMeta.url && !videoCache.has(String(tweetId))) lruSet(videoCache, String(tweetId), finalMeta.url, MAX_VIDEOS);
         }
-        return finalVideo;
+        return finalMeta;
     }
 
     function collectSearchableText(raw, out = []) {
@@ -424,8 +425,9 @@
             if (!match) {
                 const wrapped = function (ev) {
                     if (getCfg().disableAutoRefreshOnResume) {
-                        if (type === "focus" && (!ev || ev.target === window || ev.target === document)) return;
-                        if (type === "visibilitychange") return;
+                        const mediaFs = document.documentElement?.dataset?.twMediaFullscreen === "true" || Boolean(document.fullscreenElement);
+                        if (type === "focus" && !mediaFs && (!ev || ev.target === window || ev.target === document)) return;
+                        if (type === "visibilitychange" && !document.hidden && !mediaFs) return;
                     }
                     return listener.apply(this, arguments);
                 };

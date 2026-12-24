@@ -19,12 +19,14 @@ class TwitterNativeBridge(
     private val onOpenSettings: (haptic: Boolean) -> Unit,
     private val onShowLinkActions: (String) -> Unit,
     private val onPullToRefreshModalChange: (Boolean) -> Unit = {},
+    private val onMediaOverlayChange: (Boolean) -> Unit = {},
     private val onReportHomeFeeds: (String) -> Unit = {},
     private val onThemeColorChange: (Int) -> Unit = {},
     private val onSetThemeMode: (String) -> Unit = {},
     private val onSetAutoDarkVariant: (String) -> Unit = {},
     private val onStatsDelta: (adsDelta: Int, clutterDelta: Int) -> Unit = { _, _ -> },
-    private val onRequestTweetScreenshot: () -> Unit = {}
+    private val onRequestTweetScreenshot: () -> Unit = {},
+    private val onOpenNativeVideo: (String) -> Unit = {}
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -39,12 +41,14 @@ class TwitterNativeBridge(
             "showLinkActions" -> showLinkActions(obj.optString("url", ""))
             "showToast" -> showToast(obj.optString("message", ""))
             "setPullToRefreshModalOpen" -> setPullToRefreshModalOpen(obj.optBoolean("open", false))
+            "setMediaOverlayActive" -> setMediaOverlayActive(obj.optBoolean("active", false))
             "reportHomeFeeds" -> reportHomeFeeds(obj.optString("feedsJson", ""))
             "onThemeColorChanged" -> onThemeColorChanged(obj.optString("hexColor", ""))
             "setThemeMode" -> setThemeMode(obj.optString("mode", ""))
             "setAutoDarkVariant" -> setAutoDarkVariant(obj.optString("variant", ""))
             "reportStatsDelta" -> reportStatsDelta(obj.optInt("ads", 0), obj.optInt("clutter", 0))
             "requestTweetScreenshot" -> requestTweetScreenshot()
+            "openNativeVideo" -> openNativeVideo(obj.optString("payloadJson", ""))
         }
     }
 
@@ -103,6 +107,11 @@ class TwitterNativeBridge(
     }
 
     @JavascriptInterface
+    fun setMediaOverlayActive(active: Boolean) {
+        postToMain { onMediaOverlayChange(active) }
+    }
+
+    @JavascriptInterface
     fun reportHomeFeeds(feedsJson: String) {
         if (feedsJson.isBlank()) return
         postToMain { onReportHomeFeeds(feedsJson) }
@@ -135,6 +144,12 @@ class TwitterNativeBridge(
     @JavascriptInterface
     fun requestTweetScreenshot() {
         postToMain { onRequestTweetScreenshot() }
+    }
+
+    @JavascriptInterface
+    fun openNativeVideo(payloadJson: String) {
+        if (payloadJson.isBlank()) return
+        postToMain { onOpenNativeVideo(payloadJson) }
     }
 
     private fun postToMain(block: () -> Unit) {

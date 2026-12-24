@@ -4,8 +4,8 @@ import android.os.Handler
 import android.os.Looper
 import android.view.HapticFeedbackConstants
 import android.webkit.CookieManager
-import android.webkit.WebChromeClient
 import android.webkit.WebView
+import org.json.JSONObject
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import app.overbay.twitter.model.TwitterDarkVariant
 import app.overbay.twitter.model.TwitterThemeMode
@@ -25,8 +25,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 class TwitterWebController {
     internal var webView: WebView? = null
     internal var swipeRefresh: SwipeRefreshLayout? = null
-    internal var customViewCallback: WebChromeClient.CustomViewCallback? = null
-    internal var onForceClearCustomView: (() -> Unit)? = null
+    internal var customViewHost: FullscreenCustomViewHost? = null
     internal var onRequestTweetScreenshot: (() -> Unit)? = null
     var lastKnownUrl: String = DEFAULT_HOME_URL
         internal set
@@ -47,14 +46,10 @@ class TwitterWebController {
         }
     }
 
-    fun goBack() {
-        webView?.goBack()
-    }
+    fun goBack() { webView?.goBack() }
 
     fun loadUrl(url: String) {
-        if (isSafeInternalUrl(url)) {
-            lastKnownUrl = url
-        }
+        if (isSafeInternalUrl(url)) lastKnownUrl = url
         webView?.loadUrl(url)
     }
 
@@ -143,18 +138,12 @@ class TwitterWebController {
             }
         }
 
-    fun clearCacheAndReload() {
-        webView?.clearCache(true)
-        webView?.reload()
-    }
+    fun clearCacheAndReload() { webView?.clearCache(true); webView?.reload() }
 
-    fun performLongPressHaptic() {
-        webView?.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-    }
+    fun performLongPressHaptic() { webView?.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS) }
 
     internal fun attach(webView: WebView, swipeRefresh: SwipeRefreshLayout) {
-        this.webView = webView
-        this.swipeRefresh = swipeRefresh
+        this.webView = webView; this.swipeRefresh = swipeRefresh
     }
 
     internal fun detachIfOwned(ownedWebView: WebView?, ownedSwipeRefresh: SwipeRefreshLayout?) {
@@ -185,13 +174,14 @@ class TwitterWebController {
         swipeRefresh?.isEnabled = !pullBlockedByPath && !pullBlockedByModal
     }
 
-    fun hideCustomView() {
-        val cb = customViewCallback
-        customViewCallback = null
-        if (cb != null) {
-            runCatching { cb.onCustomViewHidden() }
-        }
-        onForceClearCustomView?.invoke()
+    fun hideCustomView() { customViewHost?.hide() }
+
+    fun detachCustomView() { customViewHost?.detach() }
+
+    fun notifyNativeVideoClosed(tweetId: String, positionMs: Long, fallbackToWeb: Boolean = false) {
+        val safeId = JSONObject.quote(tweetId)
+        val safePos = positionMs.coerceAtLeast(0L)
+        webView?.evaluateJavascript("window.__TW_VIDEO__?.onNativeClosed?.($safeId, $safePos, $fallbackToWeb);", null)
     }
 
     internal fun syncStartupNightModeCookie(

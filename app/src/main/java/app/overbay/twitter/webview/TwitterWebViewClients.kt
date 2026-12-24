@@ -40,6 +40,7 @@ internal class TwitterWebViewClient(
     private val onCanGoBackChange: (Boolean) -> Unit,
     private val onFirstLoadComplete: () -> Unit,
     private val onMainFrameError: (String?) -> Unit,
+    private val onMediaOverlayReset: () -> Unit = {},
     private val onRendererCrash: () -> Unit
 ) : WebViewClient() {
 
@@ -66,6 +67,7 @@ internal class TwitterWebViewClient(
             pathBlocked = isPullRefreshBlockedPath(url),
             modalOpen = false
         )
+        onMediaOverlayReset()
         onCanGoBackChange(view.canGoBack())
     }
 
@@ -111,6 +113,7 @@ internal class TwitterWebViewClient(
             ERROR_TIMEOUT -> "Connection timed out while loading Twitter."
             else -> error.description?.toString()?.takeIf { it.isNotBlank() } ?: "Unable to load Twitter right now."
         }
+        onMediaOverlayReset()
         onMainFrameError(message)
     }
 
@@ -178,13 +181,12 @@ internal class TwitterWebViewClient(
  * [WebChromeClient] supporting single/multiple media uploads and immersive fullscreen video playback.
  */
 internal class TwitterWebChromeClient(
-    private val controller: TwitterWebController,
+    private val customViewHost: FullscreenCustomViewHost,
     private val onLaunchFileChooser: (
         callback: ValueCallback<Array<Uri>>?,
         mimeTypes: Array<String>,
         allowMultiple: Boolean
-    ) -> Unit,
-    private val onCustomViewChange: (View?) -> Unit
+    ) -> Unit
 ) : WebChromeClient() {
 
     override fun onShowFileChooser(
@@ -204,12 +206,10 @@ internal class TwitterWebChromeClient(
 
     override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
         if (view == null) return
-        controller.customViewCallback = callback
-        onCustomViewChange(view)
+        customViewHost.show(view, callback)
     }
 
     override fun onHideCustomView() {
-        controller.customViewCallback = null
-        onCustomViewChange(null)
+        customViewHost.onHideFromChrome()
     }
 }

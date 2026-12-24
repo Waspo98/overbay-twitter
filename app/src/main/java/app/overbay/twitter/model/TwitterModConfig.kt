@@ -158,6 +158,7 @@ data class TwitterModConfig(
     val verifiedBadgeMode: VerifiedBadgeMode = VerifiedBadgeMode.SHOW_ALL,
 
     // 5. Media & Link Enhancements
+    val nativeVideoPlayer: Boolean = true,
     val enableVideoDownloader: Boolean = true,
     val enableTweetScreenshot: Boolean = true,
     val tweetScreenshotStyle: TweetScreenshotStyle = TweetScreenshotStyle.CLEAN_CARD,

@@ -256,6 +256,7 @@ class TwitterWebEngineTest {
         val interceptor = File(assetsDir, "twitter-interceptor.js").readText()
         val theme = File(assetsDir, "twitter-theme.js").readText()
         val screenshot = File(assetsDir, "twitter-screenshot.js").readText()
+        val video = File(assetsDir, "twitter-video.js").readText()
         val features = File(assetsDir, "twitter-features.js").readText()
         val chrome = File(assetsDir, "twitter-chrome.js").readText()
         val drawer = File(assetsDir, "twitter-drawer.js").readText()
@@ -266,6 +267,7 @@ class TwitterWebEngineTest {
         assertTrue("twitter-interceptor.js exceeds 450 lines", interceptor.lines().size <= 450)
         assertTrue("twitter-theme.js exceeds 450 lines", theme.lines().size <= 450)
         assertTrue("twitter-screenshot.js exceeds 450 lines", screenshot.lines().size <= 450)
+        assertTrue("twitter-video.js exceeds 450 lines", video.lines().size <= 450)
         assertTrue("twitter-features.js exceeds 450 lines", features.lines().size <= 450)
         assertTrue("twitter-chrome.js exceeds 450 lines", chrome.lines().size <= 450)
         assertTrue("twitter-drawer.js exceeds 450 lines", drawer.lines().size <= 450)
@@ -281,6 +283,7 @@ class TwitterWebEngineTest {
         assertTrue(interceptor.contains("raw.includes(\"video_info\")"))
         assertTrue(interceptor.contains("createLazyJsonResponse"))
         assertTrue(interceptor.contains("cleanResponseHeaders"))
+        assertTrue(interceptor.contains("normPoster"))
         assertFalse(interceptor.contains("videoListCache"))
         assertFalse(interceptor.contains("__TW_STATS__"))
         val nonTimelineGqlPattern = Regex("""NON_TIMELINE_GQL_RE\s*=\s*/(.+)/i;""")
@@ -319,11 +322,29 @@ class TwitterWebEngineTest {
         assertTrue(screenshot.contains("twCaptureTarget"))
         assertTrue(screenshot.contains("requestTweetScreenshot"))
 
+        // Video engine contracts
+        assertTrue(video.contains("window.__TW_VIDEO__"))
+        assertTrue(video.contains("openNativeVideo"))
+        assertTrue(video.contains("onNativeClosed"))
+        assertTrue(video.contains("watchFullscreenVideo"))
+        assertTrue(video.contains("getCfg().disableVideoAutoplay"))
+        assertTrue(video.contains("VIDEO_HOST_SEL"))
+        assertTrue(video.contains("capture: true"))
+        assertTrue(interceptor.contains("getVideoMeta"))
+
         // Feature engine contracts
         assertTrue(features.contains("window.__TW_FEATURES__"))
         assertTrue(features.contains("tw-mod-shot-btn"))
         assertTrue(features.contains("enableTweetScreenshot"))
-        assertTrue(features.contains("getCfg().disableVideoAutoplay"))
+        assertTrue(features.contains("resolveVideoTweetId"))
+        assertTrue(features.contains("tw-mod-img-dl-btn"))
+        assertTrue(features.contains("PHOTO_PATH_RE"))
+        assertTrue(features.contains("document.body.appendChild"))
+        assertFalse(features.contains("computeBufferedNudge"))
+        assertFalse(features.contains("scheduleVideoRecovery"))
+        assertFalse(features.contains("armSeekedPlay"))
+        assertFalse(features.contains("twPlayGuarded"))
+        assertFalse(features.contains("PLAY_BTN_LABEL_RE"))
         assertFalse(features.contains("aria-labelledby=\"modal-header\""))
         assertTrue(features.contains("[data-testid=\"UserName\"]"))
         val nonProfilePattern = Regex("""NON_PROFILE_PATH_RE\s*=\s*/(.+)/i;""")
@@ -365,6 +386,10 @@ class TwitterWebEngineTest {
         assertTrue(chrome.contains("readScrollTargetY"))
         assertTrue(chrome.contains("twBottomHidden"))
         assertTrue(chrome.contains("--tw-bottom-bar-base-h"))
+        assertTrue(chrome.contains("syncMediaModalChrome"))
+        val syncNavBody = chrome.substringAfter("function syncNavInsets()")
+        assertTrue(syncNavBody.indexOf("syncMediaModalChrome") in 0 until syncNavBody.indexOf("syncTopInsets(topInset, vw, vh)"))
+        assertTrue(chrome.contains("isMediaFs && ov.getAttribute(\"role\") === \"dialog\""))
         assertFalse(chrome.contains("data-tw-top-bar-surface"))
         assertFalse(chrome.contains("data-tw-top-bar-expand"))
         assertFalse(chrome.contains("data-tw-top-bar-host"))
@@ -389,6 +414,41 @@ class TwitterWebEngineTest {
         assertTrue(viewport.contains("__twCheckLayoutAligned"))
         assertTrue(viewport.contains("window.devicePixelRatio"))
         assertTrue(viewport.contains("tryApplyPendingScrollRestore"))
+        assertTrue(viewport.contains("syncMediaModalChrome"))
+        assertFalse(viewport.contains("MEDIA_TOP_CTRL_SEL"))
+        assertFalse(viewport.contains("mediaResyncTimers"))
+        assertFalse(viewport.contains("data-tw-media-top-offset"))
+        assertTrue(viewport.contains("clearMediaModalMarks"))
+        assertTrue(viewport.contains("lastMediaVw"))
+        assertTrue(viewport.contains("hasLargeMediaIn"))
+        assertTrue(viewport.contains("setMediaOverlayActive"))
+        assertTrue(viewport.contains("twMediaFullscreen"))
+        assertTrue(viewport.contains("data-tw-media-bottom-pad"))
+        assertTrue(viewport.contains("--tw-media-base-h"))
+        assertTrue(viewport.contains("--tw-media-orig-pad"))
+        assertTrue(viewport.contains("dock === bar && bar.getAttribute(\"role\") === \"slider\""))
+        val mediaPathPattern = Regex("""MEDIA_PATH_RE\s*=\s*/(.+)/i;""")
+            .find(viewport)?.groupValues?.get(1)
+            ?: throw AssertionError("Missing MEDIA_PATH_RE in twitter-viewport.js")
+        val mediaPathRe = Regex(mediaPathPattern, RegexOption.IGNORE_CASE)
+        assertTrue(mediaPathRe.containsMatchIn("/jack/status/123456789/photo/1"))
+        assertTrue(mediaPathRe.containsMatchIn("/jack/status/123456789/video/1"))
+        assertTrue(mediaPathRe.containsMatchIn("/i/status/123456789/video/1"))
+        assertTrue(mediaPathRe.containsMatchIn("/i/immersive"))
+        assertTrue(mediaPathRe.containsMatchIn("/i/immersive/12345"))
+        assertTrue(mediaPathRe.containsMatchIn("/i/immersive_timeline"))
+        assertTrue(mediaPathRe.containsMatchIn("/jack/photo"))
+        assertTrue(mediaPathRe.containsMatchIn("/jack/header_photo"))
+        assertFalse(mediaPathRe.containsMatchIn("/hashtag/video"))
+        assertFalse(mediaPathRe.containsMatchIn("/hashtag/photo"))
+        assertFalse(mediaPathRe.containsMatchIn("/hashtag/video-games"))
+        assertFalse(mediaPathRe.containsMatchIn("/video"))
+        assertFalse(mediaPathRe.containsMatchIn("/photo"))
+        assertFalse(mediaPathRe.containsMatchIn("/immersive"))
+        assertFalse(mediaPathRe.containsMatchIn("/explore/tabs/video"))
+        assertFalse(mediaPathRe.containsMatchIn("/settings/photo"))
+        assertFalse(mediaPathRe.containsMatchIn("/jack/media"))
+        assertFalse(mediaPathRe.containsMatchIn("/home"))
 
         // DOM engine contracts
         assertTrue(dom.contains("[role='menuitem'] span"))
@@ -416,6 +476,9 @@ class TwitterWebEngineTest {
         assertTrue(css.indexOf("prefers-reduced-motion: reduce") < css.indexOf("html[data-tw-capturing=\"true\"]"))
         assertTrue(css.contains(".tw-mod-dark-subrow"))
         assertTrue(css.contains("[role=\"group\"] > div:has(> a[href*=\"/analytics\"])"))
+        assertTrue(css.contains("data-tw-media-fullscreen=\"true\"] [role=\"group\"] > div:has(> a[href*=\"/analytics\"])"))
+        assertTrue(css.contains("z-index: 10050;"))
+        assertFalse(css.contains("data-tw-media-top-offset"))
         assertTrue(css.contains("#tw-status-bar-glass"))
         assertTrue(css.contains("z-index: 9000;"))
         assertFalse(css.contains("z-index: 2147483640;"))
@@ -448,10 +511,27 @@ class TwitterWebEngineTest {
         assertTrue(css.contains("[data-testid=\"FloatingActionButtonBase\"]"))
         assertTrue(css.contains("data-tw-bottom-hidden=\"true\""))
         assertTrue(css.contains("--tw-nav-inset-bottom"))
+        assertTrue(css.contains("html[data-tw-nav-inset=\"true\"][data-tw-media-fullscreen=\"true\"] [data-tw-media-bottom-pad=\"true\"]"))
+        assertTrue(css.contains("data-tw-media-fullscreen=\"true\""))
+        assertTrue(css.contains("--tw-media-base-h"))
+        assertTrue(css.contains("--tw-media-orig-pad"))
         assertFalse(css.contains("data-tw-bottom-bar-clear"))
         assertFalse(css.contains("data-tw-bottom-bar-host"))
         assertFalse(css.contains("rgba(255, 255, 255, 0.85)"))
         assertFalse(css.contains("data-tw-force-bottom-nav"))
+
+        val nativeVideoControls = resolveMainJavaFile("app/overbay/twitter/video/NativeVideoControls.kt").readText()
+        assertTrue(nativeVideoControls.contains("WindowInsetsSides.Top"))
+        assertTrue(nativeVideoControls.contains("WindowInsetsSides.Bottom"))
+        assertFalse(nativeVideoControls.contains("safeDrawingPadding()"))
+
+        val screenHelpers = resolveMainJavaFile("app/overbay/twitter/ui/TwitterScreenHelpers.kt").readText()
+        assertTrue(screenHelpers.contains("applyTopInsetToWebView"))
+        assertTrue(screenHelpers.contains("WindowInsetsSides.Top"))
+
+        val appScreen = resolveMainJavaFile("app/overbay/twitter/ui/TwitterAppScreen.kt").readText()
+        assertTrue(appScreen.contains("applyTopInsetToWebView = isMediaOverlayActive && !isAnyFullscreenVideo"))
+        assertTrue(appScreen.contains("if (isMediaOverlayActive) Color.Black else Color(webThemeColorInt)"))
     }
 
     @Test
@@ -460,6 +540,7 @@ class TwitterWebEngineTest {
             interceptorJs = "/*INTERCEPTOR*/",
             themeJs = "/*THEME*/",
             screenshotJs = "/*SCREENSHOT*/",
+            videoJs = "/*VIDEO*/",
             featuresJs = "/*FEATURES*/",
             chromeJs = "/*CHROME*/",
             drawerJs = "/*DRAWER*/",
@@ -490,7 +571,9 @@ class TwitterWebEngineTest {
         assertTrue(seedScript.contains("window.__TWITTER_SYSTEM_DARK__ = true;"))
         assertTrue(seedScript.contains("window.__applyTwitterConfig(window.__TWITTER_CONFIG__, true);"))
         assertTrue(bundle.coreEngineScript.indexOf("/*THEME*/") < bundle.coreEngineScript.indexOf("/*SCREENSHOT*/"))
-        assertTrue(bundle.coreEngineScript.indexOf("/*SCREENSHOT*/") < bundle.coreEngineScript.indexOf("/*FEATURES*/"))
+        assertTrue(bundle.coreEngineScript.indexOf("/*SCREENSHOT*/") < bundle.coreEngineScript.indexOf("/*VIDEO*/"))
+        assertTrue(bundle.coreEngineScript.indexOf("/*VIDEO*/") < bundle.coreEngineScript.indexOf("/*FEATURES*/"))
+        assertTrue(bundle.coreEngineScript.contains("openNativeVideo:"))
         assertTrue(bundle.coreEngineScript.indexOf("/*FEATURES*/") < bundle.coreEngineScript.indexOf("/*CHROME*/"))
         assertTrue(bundle.coreEngineScript.indexOf("/*CHROME*/") < bundle.coreEngineScript.indexOf("/*DRAWER*/"))
         assertTrue(bundle.coreEngineScript.indexOf("/*DRAWER*/") < bundle.coreEngineScript.indexOf("/*VIEWPORT*/"))
@@ -525,6 +608,14 @@ class TwitterWebEngineTest {
         val fromRoot = File("app/src/main/assets")
         if (fromRoot.isDirectory) return fromRoot
         throw AssertionError("Could not locate app/src/main/assets from ${File(".").absolutePath}")
+    }
+
+    private fun resolveMainJavaFile(relativePath: String): File {
+        val direct = File("src/main/java/$relativePath")
+        if (direct.isFile) return direct
+        val fromRoot = File("app/src/main/java/$relativePath")
+        if (fromRoot.isFile) return fromRoot
+        throw AssertionError("Could not locate $relativePath from ${File(".").absolutePath}")
     }
 
     private class InMemoryPrefs : SharedPreferences {

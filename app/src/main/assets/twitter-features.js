@@ -15,51 +15,29 @@
     const NON_PROFILE_PATH_RE = /^\/(home|explore|search|notifications|messages|compose|settings|i)(?:\/|$)/i;
     const PROFILE_LINK_SELECTOR = '[data-testid="UserDescription"] a[href^="http"], [data-testid="UserProfileHeader_Items"] a[href^="http"], [data-testid="UserUrl"] a[href^="http"]';
 
-    let hasAppliedInitialDefault = false;
-    let userPickedTabOnSession = false;
-    let homeFirstSeenAt = 0;
-    let lastDefaultHomeFeed = null;
-    let lastReportedFeedsSig = "";
+    let hasAppliedInitialDefault = false, userPickedTabOnSession = false, homeFirstSeenAt = 0;
+    let lastDefaultHomeFeed = null, lastReportedFeedsSig = "";
 
     const getCfg = () => window.__TWITTER_CONFIG__ || {};
     const bindLongPress = (...args) => window.__TW_BIND_LONG_PRESS__?.(...args);
 
     function queryWithinRoots(roots, fullScan, selector) {
         if (fullScan) return document.querySelectorAll(selector);
-        const out = [];
-        const seen = new Set();
+        const out = [], seen = new Set();
         for (const r of roots) {
             if (!r.isConnected) continue;
-            if (r.matches?.(selector) && !seen.has(r)) {
-                seen.add(r);
-                out.push(r);
-            }
+            if (r.matches?.(selector) && !seen.has(r)) { seen.add(r); out.push(r); }
             const nested = r.querySelectorAll?.(selector);
-            if (nested?.length) {
-                for (const n of nested) {
-                    if (!seen.has(n)) {
-                        seen.add(n);
-                        out.push(n);
-                    }
-                }
-            }
+            if (nested?.length) for (const n of nested) if (!seen.has(n)) { seen.add(n); out.push(n); }
         }
         return out;
     }
 
     function createIconBtn(cls, label, onClick, svgHtml = `<svg viewBox="0 0 24 24"><path d="${DOWNLOAD_PATH}"></path></svg>`) {
         const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = cls;
-        btn.dataset.twOwn = "1";
-        btn.setAttribute("aria-label", label);
-        btn.innerHTML = svgHtml;
-        btn.addEventListener("click", (e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            btn.blur?.();
-            onClick();
-        });
+        btn.type = "button"; btn.className = cls; btn.dataset.twOwn = "1";
+        btn.setAttribute("aria-label", label); btn.innerHTML = svgHtml;
+        btn.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); btn.blur?.(); onClick(); });
         return btn;
     }
 
@@ -238,17 +216,10 @@
             const existingDlBtn = article.querySelector(".tw-mod-dl-btn");
             const existingShotBtn = article.querySelector(".tw-mod-shot-btn");
             if (cfg.enableTweetScreenshot !== false && actionGroup && !existingShotBtn) {
-                const shotBtn = createIconBtn("tw-mod-shot-btn", "Screenshot tweet", () => {
-                    window.__TW_SCREENSHOT__?.request?.(article);
-                }, CAMERA_SVG);
-                if (existingDlBtn && existingDlBtn.parentElement === actionGroup) {
-                    actionGroup.insertBefore(shotBtn, existingDlBtn);
-                } else {
-                    actionGroup.appendChild(shotBtn);
-                }
-            } else if (cfg.enableTweetScreenshot === false && existingShotBtn) {
-                existingShotBtn.remove();
-            }
+                const shotBtn = createIconBtn("tw-mod-shot-btn", "Screenshot tweet", () => window.__TW_SCREENSHOT__?.request?.(article), CAMERA_SVG);
+                if (existingDlBtn && existingDlBtn.parentElement === actionGroup) actionGroup.insertBefore(shotBtn, existingDlBtn);
+                else actionGroup.appendChild(shotBtn);
+            } else if (cfg.enableTweetScreenshot === false && existingShotBtn) existingShotBtn.remove();
 
             if (cfg.enableVideoDownloader && hasVideo && !existingDlBtn) {
                 const tweetId = resolveVideoTweetId(article, hasVideo);
@@ -261,46 +232,81 @@
                         else window.TwitterBridge?.showToast("Video stream not cached yet—tap play once first");
                     }));
                 }
-            } else if (!cfg.enableVideoDownloader && existingDlBtn) {
-                existingDlBtn.remove();
-            }
+            } else if (!cfg.enableVideoDownloader && existingDlBtn) existingDlBtn.remove();
 
-            for (const a of article.querySelectorAll('a[href^="http"]:not([data-tw-link-bound])')) {
-                processAnchor(a, cfg.unwrapTcoLinks !== false);
-            }
+            for (const a of article.querySelectorAll('a[href^="http"]:not([data-tw-link-bound])')) processAnchor(a, cfg.unwrapTcoLinks !== false);
             article.dataset.twEnhanced = "1";
         }
 
         if (cfg.verifiedBadgeMode === "HIDE_PAID_BLUE") {
             const badgeRoots = fullScan ? null : roots.filter((r) => r.getAttribute?.("data-testid") !== "tweet" && !r.closest?.('article[data-testid="tweet"]'));
             if (fullScan || badgeRoots.length > 0) {
-                for (const box of queryWithinRoots(badgeRoots, fullScan, '[data-testid="UserName"], [data-testid="UserCell"]')) {
-                    checkVerifiedBadges(box, box);
-                }
+                for (const box of queryWithinRoots(badgeRoots, fullScan, '[data-testid="UserName"], [data-testid="UserCell"]')) checkVerifiedBadges(box, box);
             }
         }
         if (!NON_PROFILE_PATH_RE.test(location.pathname)) {
             const profileRoots = fullScan ? null : roots.filter((r) => r.getAttribute?.("data-testid") !== "cellInnerDiv" && !r.closest?.('article[data-testid="tweet"]'));
             if (fullScan || profileRoots.length > 0) {
-                for (const a of queryWithinRoots(profileRoots, fullScan, PROFILE_LINK_SELECTOR)) {
-                    processAnchor(a, cfg.unwrapTcoLinks !== false);
-                }
+                for (const a of queryWithinRoots(profileRoots, fullScan, PROFILE_LINK_SELECTOR)) processAnchor(a, cfg.unwrapTcoLinks !== false);
             }
         }
     }
 
+    const PHOTO_PATH_RE = /\/(?:photo(?:\/\d+)?|header_photo)\/?$/i;
+    const IMG_DL_BTN_ID = "tw-mod-img-dl-btn";
     const toOrigImageUrl = (src) => (!src || src.includes("name=orig"))
         ? src
         : (src.includes("name=") ? src.replace(/name=[^&]+/, "name=orig") : src + (src.includes("?") ? "&name=orig" : "?name=orig"));
 
-    function upgradeLightboxImages(cfg) {
-        const host = document.querySelector('[data-testid="swipeToDismiss"]')
-            || (location.pathname.includes("/photo/") ? document.querySelector('[role="dialog"]') : null);
-        if (!host) return;
-        const imgs = host.querySelectorAll('img[src*="pbs.twimg.com/media"]');
+    function findLightboxHost() {
+        const swipe = document.querySelector('[data-testid="swipeToDismiss"]');
+        const dlg = swipe?.closest?.('[role="dialog"]')
+            || (PHOTO_PATH_RE.test(location.pathname) ? document.querySelector('[role="dialog"]:not([data-testid="sheetDialog"])') : null);
+        const primary = dlg || swipe;
+        if (primary && primary.querySelector('img[src*="pbs.twimg.com/"]')) return primary;
+        const layers = document.getElementById("layers");
+        if (layers && (primary || PHOTO_PATH_RE.test(location.pathname) || document.documentElement?.dataset?.twMediaFullscreen === "true")) {
+            if (layers.querySelector('img[src*="pbs.twimg.com/media"]')) return layers;
+        }
+        return primary || null;
+    }
+
+    function findLightboxImages(host) {
+        const mediaImgs = Array.from(host.querySelectorAll('img[src*="pbs.twimg.com/media"]'));
+        if (mediaImgs.length > 0) return mediaImgs;
+        if (!PHOTO_PATH_RE.test(location.pathname) || location.pathname.includes("/status/")) return [];
+        return Array.from(host.querySelectorAll('img[src*="pbs.twimg.com/profile_images"], img[src*="pbs.twimg.com/profile_banners"]'))
+            .filter((img) => {
+                const r = img.getBoundingClientRect();
+                return r.width >= 120 || r.height >= 120 || img.naturalWidth >= 120 || !img.complete;
+            });
+    }
+
+    function upgradeLightboxImages(cfg, isOpen = true) {
+        const existingDl = document.getElementById(IMG_DL_BTN_ID);
+        if (!isOpen) {
+            if (existingDl) existingDl.remove();
+            return;
+        }
+        const host = findLightboxHost();
+        if (!host) {
+            if (existingDl) existingDl.remove();
+            return;
+        }
+        const imgs = findLightboxImages(host);
+        if (imgs.length === 0) {
+            if (existingDl) existingDl.remove();
+            for (const img of host.querySelectorAll("img")) {
+                if (!img.dataset.twLbLoadBound) {
+                    img.dataset.twLbLoadBound = "1";
+                    img.addEventListener("load", () => upgradeLightboxImages(getCfg(), true), { once: true });
+                }
+            }
+            return;
+        }
         if (cfg.forceOrigQualityImages) {
             for (const img of imgs) {
-                if (!img.dataset.twOrigUpgraded && !img.src.includes("name=orig")) {
+                if (img.src.includes("pbs.twimg.com/media") && !img.dataset.twOrigUpgraded && !img.src.includes("name=orig")) {
                     const fallbackSrc = img.src;
                     img.dataset.twOrigUpgraded = "1";
                     img.addEventListener("error", () => { if (img.src !== fallbackSrc) img.src = fallbackSrc; }, { once: true });
@@ -308,42 +314,34 @@
                 }
             }
         }
-        const existingDl = host.querySelector(".tw-mod-img-dl-btn");
-        if (cfg.enableVideoDownloader && imgs.length > 0 && !existingDl) {
-            host.appendChild(createIconBtn("tw-mod-img-dl-btn", "Save original image", () => {
-                let bestImg = imgs[0], bestScore = -1;
-                for (const c of host.querySelectorAll('img[src*="pbs.twimg.com/media"]')) {
+        if (cfg.enableVideoDownloader && !existingDl) {
+            const btn = createIconBtn("tw-mod-img-dl-btn", "Save original image", () => {
+                const liveHost = findLightboxHost();
+                const liveImgs = liveHost ? findLightboxImages(liveHost) : [];
+                if (liveImgs.length === 0) return;
+                let bestImg = liveImgs[0], bestScore = -1;
+                for (const c of liveImgs) {
                     const r = c.getBoundingClientRect();
                     const vis = Math.max(0, Math.min(r.right, window.innerWidth) - Math.max(r.left, 0));
                     if (vis > bestScore) { bestScore = vis; bestImg = c; }
                 }
-                const origUrl = toOrigImageUrl(bestImg?.src || "");
-                if (origUrl) {
-                    const mediaId = origUrl.match(/\/media\/([A-Za-z0-9_-]+)/)?.[1] || Date.now();
-                    window.TwitterBridge?.downloadMedia(origUrl, `twitter_img_${mediaId}`);
+                const src = bestImg?.src || "";
+                const downloadUrl = src.includes("pbs.twimg.com/media") ? toOrigImageUrl(src) : src;
+                if (downloadUrl) {
+                    const mediaId = downloadUrl.match(/\/(?:media|profile_images|profile_banners)\/([A-Za-z0-9_-]+)/)?.[1] || Date.now();
+                    window.TwitterBridge?.downloadMedia(downloadUrl, `twitter_img_${mediaId}`);
                 }
-            }));
+            });
+            btn.id = IMG_DL_BTN_ID;
+            document.body.appendChild(btn);
         } else if (!cfg.enableVideoDownloader && existingDl) {
             existingDl.remove();
         }
     }
 
-    function enforceVideoAutoplayPause(cfg, roots, fullScan) {
-        if (!cfg.disableVideoAutoplay) return;
-        for (const v of queryWithinRoots(roots, fullScan, "video")) {
-            if (!v.dataset.twAutoplayGuarded) {
-                v.dataset.twAutoplayGuarded = "true";
-                v.autoplay = false;
-                const player = v.closest('[data-testid="videoPlayer"], [data-testid="gifPlayer"]') || v;
-                player.addEventListener("pointerdown", () => { v.dataset.twUserPlayed = "true"; }, { passive: true });
-                v.addEventListener("play", () => { if (getCfg().disableVideoAutoplay && !v.dataset.twUserPlayed) v.pause(); });
-            }
-            if (!v.dataset.twUserPlayed && !v.paused) v.pause();
-        }
-    }
-
     window.__TW_FEATURES__ = {
         queryWithinRoots,
+        resolveVideoTweetId,
         onConfigChanged(cfg) {
             const nextDefault = String(cfg?.defaultHomeFeed || "For you").trim().toLowerCase();
             if (lastDefaultHomeFeed !== null && nextDefault !== lastDefaultHomeFeed) {
@@ -355,7 +353,6 @@
         },
         handleHomeTabs,
         enhanceTweetsAndProfiles,
-        upgradeLightboxImages,
-        enforceVideoAutoplayPause
+        upgradeLightboxImages
     };
 })();
